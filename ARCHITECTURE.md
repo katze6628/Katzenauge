@@ -22,6 +22,11 @@ Browser (React)  --HTTP-->  FastAPI on 127.0.0.1
 | `modules/` | One file per kind of target. Steps return findings and touch nothing else |
 | `research/plan.py` | Turns starting points into steps, by fixed rules |
 | `research/engine.py` | Runs steps, retries, enforces limits, saves results |
+| `research/compare.py` | Agreement and contradiction between sources, by fixed rules |
+| `research/analyst.py` | The tasks for the language model, and the checks its answers must pass |
+| `research/grounding.py` | Finds details in a statement that the cited evidence does not contain |
+| `research/evaluator.py` | Connects the three above with the database |
+| `report/` | Builds the report from saved results and turns it into a PDF |
 | `models.py` | Tables for investigations, tasks, evidence, entities and relations |
 | `catalog.py` | Which research modules exist, and whether they work |
 | `migrations/` | Database schema, applied automatically at start |
@@ -47,9 +52,26 @@ Browser (React)  --HTTP-->  FastAPI on 127.0.0.1
 1. `plan.py` lists the steps for each starting point. The user can remove some.
 2. The engine runs up to three steps at once. Temporary errors are tried three times.
 3. Findings are saved. Addresses found for a domain become new steps one level deeper.
-4. It ends when no steps are left or a limit is reached (time, sources, steps, depth).
+4. When no lookup is left, the AI may pick up to three discovered targets. Their steps run one level
+   deeper. This repeats until the AI sees no use in more, or the depth limit is reached.
+5. Searching ends when nothing is left or a limit is reached (time, sources, steps, depth).
+6. The findings are compared, and the AI writes the summary. These two steps run even after a limit.
 
-## Planned
+## What the AI may and may not do
 
-Stage 3 adds planning by the AI, comparison between sources, and PDF reports. Until then every finding
-is marked as coming from a single source.
+The model has no tools and cannot start anything. It answers three questions in a fixed JSON form:
+
+| Task | What it returns | What Katzenauge checks |
+|---|---|---|
+| Review the plan | Which steps to keep, and why | Unknown steps are ignored. The user decides |
+| Look further | Targets from a given list | Anything not on the list is ignored. Limits apply |
+| Summarize | Statements with evidence numbers | See below |
+
+A statement is discarded if it cites no existing evidence, or if it contains an address, domain, network
+number, date or number of two or more digits that the cited evidence (or the objective) lacks. Its confidence is
+set by rule: at most medium, never above the weakest cited evidence, and always low for hypotheses.
+These checks cannot tell whether a statement draws the right meaning from the evidence, so
+conclusions are stored apart from evidence and always labelled.
+
+Collected text reaches the model as quoted JSON data with an instruction not to follow it. Even a model
+that is fooled can only write a wrong statement or pick from the list.

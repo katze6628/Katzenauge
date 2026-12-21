@@ -4,10 +4,11 @@
 
 ```bash
 sudo apt update
-sudo apt install python3-venv libimage-exiftool-perl tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
+sudo apt install python3-venv libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subset0
+sudo apt install libimage-exiftool-perl tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
 ```
 
-ExifTool and Tesseract are first used in stage 4. The system check mentions them until they are installed.
+The Pango libraries are needed for PDF reports. ExifTool and Tesseract are first used in stage 4. The system check mentions them until they are installed.
 Node.js is not needed: the finished interface is included.
 
 ## 2. Ollama
@@ -48,6 +49,9 @@ It does not use sudo.
 | The folder was moved or renamed | Run `./install.sh` again |
 | A step says a source "is asking for a pause" | Wait, then press "Repeat failed steps". For Cert Spotter, a key allows more searches |
 | Every step fails | Check the internet connection. Katzenauge connects directly and does not use a proxy |
+| "The AI ran out of room for its answer" | Raise "Working memory" in the advanced AI settings, if your graphics memory allows it |
+| "The AI did not answer in the form Katzenauge needs" | Try a larger model. `doctor --live` shows how a model handles the real tasks |
+| "No statement of the AI could be backed by the evidence" | Press "Write AI summary" again, or choose a larger model |
 | Something else | Read `~/.local/share/katzenauge/logs/katzenauge.log` |
 
 ## Update and remove

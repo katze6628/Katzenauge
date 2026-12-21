@@ -23,6 +23,7 @@ beforeEach(() => {
       ai: { base_url: "http://127.0.0.1:11434", model: null, temperature: 0.2, context_tokens: 8192, timeout_seconds: 180, vision: "auto" },
       research: { max_minutes: 30, max_sources: 60, max_tasks: 80, max_depth: 3 },
       sources: { abuseipdb_key: false, certspotter_key: false },
+      export: { paper: "A4", include_source_text: true },
       privacy: { activity_retention_days: 90 }, logging: { level: "INFO" },
     },
     "/ai/status": {
@@ -110,13 +111,13 @@ const plan = {
 const investigation = {
   id: "abc", name: "My case", objective: "", starting_points: [{ type: "domain", value: "example.com" }],
   status: "completed", note: null, created_at: "2026-12-21T10:00:00Z", finished_at: null, evidence_count: 1,
-  steps_total: 2, steps_ended: 2, steps_failed: 1, scope: "full", limits: {}, active_seconds: 1, relations: [],
+  steps_total: 2, steps_ended: 2, steps_failed: 1, scope: "full", limits: {}, active_seconds: 1, relations: [], use_ai: false, ai_model: null, links: [], conclusions: [], analysis: null,
   tasks: [
     { id: 1, step: "domain.dns", title: "Read DNS", contacts: "", target: "example.com", depth: 1, status: "done", attempts: 1, message: null },
     { id: 2, step: "domain.certificates", title: "Search certificates", contacts: "", target: "example.com", depth: 1, status: "failed", attempts: 3, message: "It has a temporary problem." }],
   evidence: [{ id: "E-001", task_id: 1, topic: "dns", statement: "It leads somewhere.", meaning: "Explained.", nature: "observed",
     verification: "single_source", confidence: "high", reliability: "high", source_name: "DNS", source_url: "javascript:alert(1)",
-    method: "DNS query", excerpt: "<b>raw</b>", retrieved_at: "2026-12-21T10:00:00Z", entities: [] }],
+    method: "DNS query", excerpt: "<b>raw</b>", retrieved_at: "2026-12-21T10:00:00Z", entities: [], events: [] }],
 };
 
 test("the wizard shows the plan first and sends only the chosen steps", async () => {
@@ -162,4 +163,39 @@ test("deleting asks first", async () => {
   await userEvent.click(await screen.findByRole("button", { name: "Delete permanently" }));
   expect(await screen.findByRole("heading", { level: 1, name: "Investigations" })).toBeTruthy();
   expect(sent[0]?.method).toBe("DELETE");
+});
+
+const readyAI = { state: "ready", title: "Local AI is ready", message: "", version: "1", active_model: "small:8b", vision: false, models: [] };
+
+test("AI advice is shown but only applied when the user agrees", async () => {
+  replies["/ai/status"] = readyAI;
+  replies["POST /plan"] = plan;
+  replies["POST /plan/advice"] = { understanding: "You want the owner.", cannot_answer: "", steps: [{ step: "domain.certificates", keep: false, reason: "No subdomains needed." }] };
+  open("/new");
+  await userEvent.type(screen.getByLabelText(/Where should the search start/), "example.com");
+  await userEvent.type(screen.getByLabelText(/What do you want to find out/), "Who owns it?");
+  await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
+  await screen.findByText("You want the owner.");
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /Search certificates/ });
+  expect(box().checked).toBe(true);
+  await userEvent.click(screen.getByRole("button", { name: "Leave out the suggested step" }));
+  expect(box().checked).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Write a summary/ }).checked).toBe(true);
+});
+
+test("conclusions name their author and lead to the evidence", async () => {
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  replies["/investigations/abc"] = { ...investigation, ai_model: "small:8b",
+    analysis: { open_questions: [], rejected: 2, left_out: 0 },
+    links: [{ kind: "contradicts", title: "They differ", explanation: "Why.", evidence: ["E-001"] }],
+    conclusions: [
+      { kind: "summary", origin: "ai", statement: "In short.", detail: "", evidence: ["E-001"], confidence: "medium" },
+      { kind: "hypothesis", origin: "rule", statement: "Maybe related.", detail: "", evidence: ["E-001"], confidence: "low" }] };
+  open("/investigations/abc");
+  await screen.findByText(/In short/);
+  expect(screen.getByText(/Written by the AI on this computer \(small:8b\)/).textContent).toContain("2 statements were discarded");
+  expect(screen.getByText(/Unverified idea by a fixed rule/)).toBeTruthy();
+  expect(screen.getByText("They differ")).toBeTruthy();
+  await userEvent.click(screen.getAllByRole("link", { name: "E-001" })[0]!);
+  expect(await screen.findByText("<b>raw</b>")).toBeTruthy();
 });

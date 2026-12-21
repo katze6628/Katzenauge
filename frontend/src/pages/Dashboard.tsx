@@ -66,7 +66,7 @@ export function Dashboard() {
         <section aria-labelledby="modules-heading">
           <h2 id="modules-heading" className="text-xl font-bold">What you can investigate</h2>
           <p className="mt-1 text-soft">
-            This is stage 2 of 7. The rest arrives in the stages shown.
+            This is stage 3 of 7. The rest arrives in the stages shown.
           </p>
           {modules.isPending && <Loading />}
           <Problem error={modules.error} />
@@ -93,7 +93,7 @@ export function Dashboard() {
                 <StatusIcon status={ai.data.state === "ready" ? "ok" : "attention"} />
                 <div>
                   <h3 className="font-semibold leading-snug">{ai.data.title}</h3>
-                  <p className="text-soft">{ai.data.message} The AI is not used for investigations until stage 3.</p>
+                  <p className="text-soft">{ai.data.message}{ai.data.state !== "ready" && " Investigations work without it, but without a written summary."}</p>
                   <Link to="/settings/ai" className="underline underline-offset-4">{nextStep[ai.data.state]}</Link>
                 </div>
               </div>

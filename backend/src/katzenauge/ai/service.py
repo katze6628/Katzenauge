@@ -2,12 +2,12 @@
 
 import shutil
 from collections.abc import Callable
-from typing import Literal
+from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ValidationError
 
 from ..settings_store import AISettings
-from .base import AIError, ModelInfo
+from .base import AIError, ModelInfo, Role
 from .ollama import OllamaProvider, is_loopback
 
 State = Literal[
@@ -43,6 +43,7 @@ class _Probe(BaseModel):
     sum: int
 
 
+Reply = TypeVar("Reply", bound=BaseModel)
 ProviderFactory = Callable[[str], OllamaProvider]
 
 
@@ -148,6 +149,40 @@ class AIService:
             return  # Ollama is off: the model is checked again before every use
         if any(m.name == name and not m.runs_locally for m in models):
             raise AIError("not_local", f"{name} runs on a remote server. Choose a local model.")
+
+    async def context_size(self, settings: AISettings) -> int:
+        """Tokens the chosen model can really consider at once."""
+        for model in await (await self.provider(settings)).models():
+            if model.name == settings.model and model.context_length:
+                return min(model.context_length, settings.context_tokens)
+        return settings.context_tokens
+
+    async def ask(
+        self, settings: AISettings, system: str, user: str, reply: type[Reply], max_tokens: int
+    ) -> Reply:
+        """Ask for an answer in the form of ``reply``. Tries twice before giving up."""
+        if settings.model is None:
+            raise AIError("no_model_selected", "Choose an AI model in Settings first.")
+        provider = await self.provider(settings)
+        messages: list[tuple[Role, str]] = [("system", system), ("user", user)]
+        for temperature in (settings.temperature, 0.0):
+            result = await provider.chat(
+                settings.model,
+                messages,
+                schema=reply.model_json_schema(),
+                temperature=temperature,
+                context_tokens=settings.context_tokens,
+                timeout_seconds=settings.timeout_seconds,
+                max_tokens=max_tokens,
+            )
+            try:
+                return reply.model_validate_json(result.text)
+            except ValidationError:
+                continue
+        raise AIError(
+            "bad_format",
+            "The AI did not answer in the form Katzenauge needs. A larger model may help.",
+        )
 
     async def test(self, settings: AISettings) -> AITestResult:
         """Run one real request and check that the model follows a required format."""

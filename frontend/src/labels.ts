@@ -39,6 +39,12 @@ export const natureLabel: Record<Evidence["nature"], [string, string]> = {
   hypothesis: ["Unverified idea", "A possibility that still needs evidence."],
 };
 
+export const verificationLabel: Record<Evidence["verification"], string> = {
+  single_source: "Not compared with a second source",
+  corroborated: "A second source confirms a detail",
+  disputed: "Another source disagrees on a detail",
+};
+
 export const levelLabel: Record<Level, string> = { high: "High", medium: "Medium", low: "Low" };
 
 export const count = (number: number, one: string, many: string) => `${number} ${number === 1 ? one : many}`;

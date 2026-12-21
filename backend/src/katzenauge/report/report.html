@@ -1,0 +1,119 @@
+{% macro cite(ids) %}<span class="cite">{% for id in ids %}<a href="#{{ id }}">{{ id }}</a>{% if not loop.last %}, {% endif %}{% endfor %}</span>{% endmacro %}
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>{{ r.item.name }}</title>
+<meta name="generator" content="Katzenauge {{ r.version }}">
+<style>
+@font-face { font-family: "Schibsted"; src: url("{{ font }}") format("woff2"); font-weight: 400 900; }
+@page {
+  size: {{ o.paper }}; margin: 22mm 20mm 20mm;
+  @bottom-left { content: "Katzenauge"; font: 8.5pt "Schibsted", sans-serif; color: #5f5a51; }
+  @bottom-right { content: "Page " counter(page) " of " counter(pages); font: 8.5pt "Schibsted", sans-serif; color: #5f5a51; }
+}
+body { font: 10.5pt/1.5 "Schibsted", "Noto Sans", "DejaVu Sans", sans-serif; color: #211f1c; }
+h1 { font-size: 26pt; line-height: 1.15; margin: 0 0 3mm; overflow-wrap: anywhere; }
+h2 { font-size: 15pt; margin: 9mm 0 2.5mm; break-after: avoid; }
+h3 { font-size: 11.5pt; margin: 5mm 0 1.5mm; break-after: avoid; overflow-wrap: anywhere; }
+p, ul, dl, table { margin: 0 0 2.5mm; }
+ul { padding-left: 5mm; } li { margin-bottom: 1mm; }
+a { color: inherit; text-decoration: none; }
+.soft { color: #5f5a51; } .cite, .cite a { color: #8a5a00; font-size: 9pt; }
+.eye { width: 26mm; margin-bottom: 5mm; }
+.note { border-left: 1.2mm solid #e3a93c; padding-left: 4mm; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; vertical-align: top; padding: 1.6mm 3mm 1.6mm 0; border-bottom: .2mm solid #d2d0ca; overflow-wrap: anywhere; }
+th { font-weight: 600; } thead { display: table-header-group; } tr { break-inside: avoid; }
+.finding { padding: 2.5mm 0; border-bottom: .2mm solid #d2d0ca; }
+.finding .lead { font-weight: 600; margin: 0; break-after: avoid; overflow-wrap: anywhere; } .finding p { margin-bottom: 1mm; }
+pre { font: 8.5pt/1.45 "Schibsted", "Noto Sans", sans-serif; white-space: pre-wrap; overflow-wrap: anywhere; background: #f2f2f0; padding: 2.5mm; margin: 1mm 0 0; }
+</style>
+</head>
+<body>
+<svg class="eye" viewBox="0 0 120 84"><path d="M4 46C22 12 76 2 116 28 100 70 40 88 4 46Z" fill="#e3a93c"/><ellipse cx="60" cy="43" rx="6" ry="28" fill="#191817"/></svg>
+<h1>{{ r.item.name }}</h1>
+<p class="soft">Report of {{ r.created }}. Investigation started {{ r.item.created_at.strftime("%Y-%m-%d %H:%M UTC") }}.</p>
+
+<h2>Executive summary</h2>
+{% if r.summary %}
+<p>{% for c in r.summary %}{{ c.statement }} {{ cite(c.evidence) }} {% endfor %}</p>
+<p class="soft">Written by the local AI model {{ r.item.ai_model }} from the findings below. It is an interpretation, not evidence.</p>
+{% elif r.facts %}
+<ul>{% for fact in r.facts %}<li>{{ fact }}</li>{% endfor %}</ul>
+<p class="soft">These are the main findings as recorded. No AI summary was written.</p>
+{% else %}
+<p>Nothing was found.</p>
+{% endif %}
+
+<h2>Objective</h2>
+<p>{{ r.item.objective or "No objective was given." }}</p>
+
+<h2>Scope</h2>
+<p>Starting points: {% for p in r.item.starting_points %}{{ p.value }}{% if not loop.last %}, {% endif %}{% endfor %}. {{ "Every available step was planned." if r.item.scope == "full" else "Only the quick steps were planned." }}</p>
+<p>Limits: {{ r.item.limits.max_minutes }} minutes, {{ r.item.limits.max_sources }} sources, {{ r.item.limits.max_tasks }} steps, depth {{ r.item.limits.max_depth }}.</p>
+
+<h2>Methodology</h2>
+<p>Only public sources were asked, automatically. Sources were compared with fixed rules.</p>
+<table><thead><tr><th>Step</th><th>Asked</th><th>Times</th></tr></thead><tbody>
+{% for title, contacts, times in r.methods %}<tr><td>{{ title }}</td><td>{{ contacts }}</td><td>{{ times }}</td></tr>{% endfor %}
+</tbody></table>
+
+<h2>Key findings</h2>
+{% for target, found in r.findings %}
+<h3>{{ target }}</h3>
+<ul>{% for e in found %}<li>{{ e.statement }} {{ cite([e.id]) }}</li>{% endfor %}</ul>
+{% else %}<p>There are no findings.</p>{% endfor %}
+
+{% if r.relations %}
+<h2>Relationships</h2>
+<table><tbody>
+{% for row in r.relations %}<tr><td>{{ row.source }}</td><td>{{ row.text }}</td><td>{{ row.targets[:12] | join(", ") }}{% if row.targets | length > 12 %} and {{ row.targets | length - 12 }} more{% endif %}</td><td>{{ cite(row.evidence) }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+{% if r.timeline %}
+<h2>Timeline</h2>
+<table><tbody>
+{% for row in r.timeline %}<tr><td style="white-space: nowrap">{{ row.date }}</td><td>{{ row.label }}{% if row.future %} (in the future){% endif %}</td><td>{{ cite([row.evidence]) }}</td></tr>{% endfor %}
+</tbody></table>
+{% endif %}
+
+<h2>Contradictions</h2>
+{% for x in r.contradictions %}<div class="finding"><p class="lead">{{ x.title }}</p><p>{{ x.explanation }} {{ cite(x.evidence) }}</p></div>
+{% else %}<p>The comparison found no contradictions between sources.</p>{% endfor %}
+{% if r.agreements %}
+<h3>Confirmed by two sources</h3>
+<ul>{% for x in r.agreements %}<li>{{ x.title }} {{ cite(x.evidence) }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>Conclusions</h2>
+{% for c in r.conclusions %}
+<div class="finding"><p class="lead">{{ c.statement }}</p>
+<p>{{ c.detail }} {{ cite(c.evidence) }}</p>
+<p class="soft">{{ r.nature[c.kind] }} by {{ "the AI" if c.origin == "ai" else "a fixed rule" }}, {{ c.confidence }} confidence</p></div>
+{% else %}<p>No conclusions were drawn beyond the findings.</p>{% endfor %}
+{% if r.item.analysis and r.item.analysis.open_questions %}
+<h3>Open questions</h3>
+<ul>{% for q in r.item.analysis.open_questions %}<li>{{ q }}</li>{% endfor %}</ul>
+{% endif %}
+
+<h2>Confidence assessment</h2>
+{% for line in r.assessment %}<p>{{ line }}</p>{% endfor %}
+
+<h2>Limitations</h2>
+<ul>{% for line in r.limitations %}<li>{{ line }}</li>{% endfor %}</ul>
+
+{% if r.item.evidence %}
+<h2>Evidence</h2>
+{% for e in r.item.evidence %}
+<div class="finding" id="{{ e.id }}">
+<p class="lead"><span class="cite">{{ e.id }}</span> {{ e.statement }}</p>
+<p class="soft">{{ r.nature[e.nature] }}, {{ e.confidence }} confidence, source quality {{ e.reliability }}. {{ r.verification[e.verification] }}.</p>
+<p class="soft">{{ e.source_name }}, {{ e.method }}, {{ e.retrieved_at.strftime("%Y-%m-%d %H:%M UTC") }}{% if e.source_url %}<br>{{ e.source_url }}{% endif %}</p>
+{% if o.include_source_text %}<pre>{{ e.excerpt }}</pre>{% endif %}
+</div>
+{% endfor %}
+{% endif %}
+</body>
+</html>

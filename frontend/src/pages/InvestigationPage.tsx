@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Check, Clock, Download, LoaderCircle, Minus, Pause, Play, RotateCcw, Trash2, X } from "lucide-react";
+import { Check, Clock, Download, FileText, LoaderCircle, Minus, Pause, Play, RotateCcw, Sparkles, Trash2, X } from "lucide-react";
 import { AlertDialog, Collapsible } from "radix-ui";
-import { useState } from "react";
-import { Link, useNavigate, useParams } from "react-router";
-import { api, useInvestigation, type Evidence, type Investigation, type Task } from "../api";
+import { useEffect, useState } from "react";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
+import { api, useInvestigation, type Conclusion, type Evidence, type Investigation, type Task } from "../api";
 import { Button, buttonClass, Loading, Problem } from "../components/ui";
-import { count, levelLabel, natureLabel, statusText, taskLabel, topicLabel, when } from "../labels";
+import { reportUrl } from "./Reports";
+import { count, levelLabel, natureLabel, statusText, taskLabel, topicLabel, verificationLabel, when } from "../labels";
 
 export function InvestigationPage() {
   const id = useParams().id!;
@@ -28,7 +29,8 @@ export function InvestigationPage() {
       </p>
       <Progress item={data} />
       <Problem error={error} />
-      <div className="mt-10 grid gap-x-12 gap-y-12 xl:grid-cols-[1fr_20rem]">
+      <Results item={data} />
+      <div className="mt-12 grid gap-x-12 gap-y-12 xl:grid-cols-[1fr_20rem]">
         <Findings item={data} />
         <Steps tasks={data.tasks} />
       </div>
@@ -36,7 +38,7 @@ export function InvestigationPage() {
   );
 }
 
-type Action = "pause" | "resume" | "cancel" | "retry";
+type Action = "pause" | "resume" | "cancel" | "retry" | "analyse";
 
 function Progress({ item }: { item: Investigation }) {
   const client = useQueryClient();
@@ -45,6 +47,7 @@ function Progress({ item }: { item: Investigation }) {
     onSettled: () => client.invalidateQueries({ queryKey: ["investigation", item.id] }),
   });
   const run = (action: Action) => () => act.mutate(action);
+  const hasSummary = item.conclusions.some((entry) => entry.origin === "ai");
   const active = item.status === "running" || item.status === "pausing";
   const current = item.tasks.filter((task) => task.status === "running" || task.status === "waiting");
   return (
@@ -69,6 +72,16 @@ function Progress({ item }: { item: Investigation }) {
           )}
           {item.status === "completed" && item.steps_failed > 0 && (
             <Button tone="main" onClick={run("retry")} disabled={act.isPending}><RotateCcw className="size-5" aria-hidden="true" />Repeat failed steps</Button>
+          )}
+          {["completed", "cancelled"].includes(item.status) && item.evidence_count > 0 && (
+            <Button onClick={run("analyse")} disabled={act.isPending}>
+              <Sparkles className="size-5" aria-hidden="true" />{hasSummary ? "Write summary again" : "Write AI summary"}
+            </Button>
+          )}
+          {!active && item.evidence_count > 0 && (
+            <a href={reportUrl(item.id)} target="_blank" rel="noreferrer" className={buttonClass("quiet")}>
+              <FileText className="size-5" aria-hidden="true" />Open report
+            </a>
           )}
           {!active && item.evidence_count > 0 && (
             <a href={`/api/v1/investigations/${item.id}/export`} download className={buttonClass("quiet")}>
@@ -125,6 +138,113 @@ function DeleteButton({ item }: { item: Investigation }) {
   );
 }
 
+/** Links to the evidence a statement relies on. */
+const Citations = ({ ids }: { ids: string[] }) => (
+  <span className="whitespace-normal">
+    {ids.map((id) => (
+      <Link key={id} to={`#${id}`} className="mr-2 inline-block text-amber underline underline-offset-4">{id}</Link>
+    ))}
+  </span>
+);
+
+function Results({ item }: { item: Investigation }) {
+  const summary = item.conclusions.filter((entry) => entry.kind === "summary");
+  const further = item.conclusions.filter((entry) => entry.kind !== "summary");
+  const contradictions = item.links.filter((link) => link.kind === "contradicts");
+  const agreements = item.links.filter((link) => link.kind === "supports");
+  const today = new Date().toISOString().slice(0, 10);
+  const events = item.evidence
+    .flatMap((entry) => entry.events.map((event) => ({ ...event, id: entry.id })))
+    .filter((event, index, all) => all.findIndex((other) => other.date === event.date && other.label === event.label) === index)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (item.conclusions.length + item.links.length + events.length === 0) return null;
+  return (
+    <div className="mt-10 max-w-3xl space-y-10">
+      {summary.length > 0 && (
+        <section aria-labelledby="summary">
+          <h2 id="summary" className="text-2xl font-bold tracking-tight">Summary</h2>
+          <div className="mt-3 space-y-2 text-lg">
+            {summary.map((entry) => <p key={entry.statement}>{entry.statement} <Citations ids={entry.evidence} /></p>)}
+          </div>
+          <p className="mt-3 text-soft">
+            Written by the AI on this computer ({item.ai_model}). Addresses, dates and numbers were checked against the
+            evidence, the meaning was not.
+            {item.analysis && item.analysis.rejected > 0 &&
+              ` ${count(item.analysis.rejected, "statement was", "statements were")} discarded for lack of evidence.`}
+            {item.analysis && item.analysis.left_out > 0 &&
+              ` ${count(item.analysis.left_out, "finding", "findings")} did not fit into its working memory.`}
+          </p>
+        </section>
+      )}
+      {further.length > 0 && (
+        <section aria-labelledby="conclusions">
+          <h2 id="conclusions" className="text-2xl font-bold tracking-tight">Conclusions</h2>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {further.map((entry) => <ConclusionRow key={entry.statement} entry={entry} />)}
+          </ul>
+        </section>
+      )}
+      {item.analysis && item.analysis.open_questions.length > 0 && (
+        <section aria-labelledby="questions">
+          <h2 id="questions" className="text-xl font-bold">Open questions</h2>
+          <ul className="mt-2 list-disc space-y-1 pl-5">{item.analysis.open_questions.map((text) => <li key={text}>{text}</li>)}</ul>
+        </section>
+      )}
+      {contradictions.length > 0 && (
+        <section aria-labelledby="contradictions">
+          <h2 id="contradictions" className="text-xl font-bold">Where sources disagree</h2>
+          <ul className="mt-2 space-y-4">
+            {contradictions.map((link) => (
+              <li key={link.title} className="border-l-4 border-amber pl-4">
+                <p className="font-semibold break-words">{link.title}</p>
+                <p className="text-soft">{link.explanation} <Citations ids={link.evidence} /></p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {agreements.length > 0 && (
+        <section aria-labelledby="agreements">
+          <h2 id="agreements" className="text-xl font-bold">Confirmed by two sources</h2>
+          <ul className="mt-2 space-y-1">
+            {agreements.map((link) => <li key={link.title} className="break-words">{link.title} <Citations ids={link.evidence} /></li>)}
+          </ul>
+        </section>
+      )}
+      {events.length > 0 && (
+        <section aria-labelledby="timeline">
+          <h2 id="timeline" className="text-xl font-bold">Timeline</h2>
+          <ol className="mt-3 border-l-2 border-line">
+            {events.map((event) => (
+              <li key={event.date + event.label} className="relative pb-4 pl-6 last:pb-0">
+                <span className={`absolute -left-[7px] top-2 size-3 rounded-full ${event.date > today ? "border-2 border-amber bg-ground" : "bg-amber"}`} aria-hidden="true" />
+                <time dateTime={event.date} className="text-soft">
+                  {new Date(`${event.date}T00:00`).toLocaleDateString(undefined, { dateStyle: "long" })}
+                  {event.date > today && " (in the future)"}
+                </time>
+                <p className="break-words">{event.label} <Citations ids={[event.id]} /></p>
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ConclusionRow({ entry }: { entry: Conclusion }) {
+  return (
+    <li className="py-4">
+      <p className="font-semibold break-words">{entry.statement}</p>
+      {entry.detail && <p className="text-soft break-words">{entry.detail}</p>}
+      <p className="mt-1 text-soft">
+        {entry.kind === "hypothesis" ? "Unverified idea" : "Interpretation"} by {entry.origin === "ai" ? "the AI" : "a fixed rule"},{" "}
+        {levelLabel[entry.confidence].toLowerCase()} confidence. Based on <Citations ids={entry.evidence} />
+      </p>
+    </li>
+  );
+}
+
 function Findings({ item }: { item: Investigation }) {
   const targets = [...new Set(item.tasks.map((task) => task.target))];
   const targetOf = new Map(item.tasks.map((task) => [task.id, task.target]));
@@ -155,7 +275,13 @@ function Findings({ item }: { item: Investigation }) {
 }
 
 function Finding({ entry }: { entry: Evidence }) {
+  const { hash, key } = useLocation();
   const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (hash !== `#${entry.id}`) return;
+    setOpen(true);
+    document.getElementById(entry.id)?.scrollIntoView({ block: "center" });
+  }, [hash, key, entry.id]);
   const [nature, natureHelp] = natureLabel[entry.nature];
   const safeUrl = entry.source_url?.startsWith("https://") ? entry.source_url : null;
   return (
@@ -167,6 +293,7 @@ function Finding({ entry }: { entry: Evidence }) {
         <div className="mt-2 flex flex-wrap items-center gap-x-5 text-soft">
           <span>{nature}</span>
           <span>{levelLabel[entry.confidence]} confidence</span>
+          {entry.verification !== "single_source" && <span>{verificationLabel[entry.verification]}</span>}
           <Collapsible.Trigger className="min-h-11 text-ink underline underline-offset-4">
             {open ? "Hide evidence" : "Show evidence"}<span className="sr-only"> {entry.id}</span>
           </Collapsible.Trigger>
@@ -180,7 +307,7 @@ function Finding({ entry }: { entry: Evidence }) {
             <Row label="Collected">{when(entry.retrieved_at)} by {entry.method}</Row>
             <Row label="Type">{nature}. {natureHelp}</Row>
             <Row label="Source quality">{levelLabel[entry.reliability]}</Row>
-            <Row label="Cross-check">Not compared with a second source yet</Row>
+            <Row label="Cross-check">{verificationLabel[entry.verification]}</Row>
             <Row label="What it said"><pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans">{entry.excerpt}</pre></Row>
           </dl>
         </Collapsible.Content>

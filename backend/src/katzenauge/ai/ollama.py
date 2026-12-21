@@ -96,6 +96,8 @@ class OllamaProvider:
                     quantization=details.get("quantization_level") or None,
                     context_length=context if isinstance(context, int) else None,
                     capabilities=[str(c) for c in shown.get("capabilities") or []],
+                    thinks="thinking" in (shown.get("capabilities") or [])
+                    or any(v is not False for v in (shown.get("thinking") or {}).get("values") or []),
                     runs_locally=not _is_remote(name, entry, shown),
                 )
             )
@@ -110,6 +112,7 @@ class OllamaProvider:
         temperature: float,
         context_tokens: int,
         timeout_seconds: float,
+        max_tokens: int = 1024,
     ) -> ChatResult:
         info = next((m for m in await self.models() if m.name == model), None)
         if info is None:
@@ -123,12 +126,22 @@ class OllamaProvider:
             "options": {
                 "temperature": temperature,
                 "num_ctx": min(context_tokens, info.context_length or context_tokens),
+                # Without a limit, a confused model could write forever.
+                "num_predict": max_tokens,
             },
         }
+        if info.thinks:
+            # Long hidden reasoning would use up the answer limit. Models that cannot switch it
+            # off use their lowest level.
+            payload["think"] = False
         if schema is not None:
             payload["format"] = schema
         async with self._inference:
             body = await self._call("POST", "/api/chat", json=payload, seconds=timeout_seconds)
+        if body.get("done_reason") == "length":
+            raise AIError(
+                "cut_off", "The AI ran out of room for its answer. Raise its working memory in Settings."
+            )
         return ChatResult(
             text=str((body.get("message") or {}).get("content", "")),
             duration_ms=int(body.get("total_duration") or 0) // 1_000_000,

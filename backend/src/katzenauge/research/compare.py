@@ -1,0 +1,173 @@
+"""Finds agreement and contradiction between sources. Fixed rules only, no AI."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from itertools import combinations
+from typing import Literal
+
+from ..identifiers import registered_domain
+
+Triple = tuple[str, str, str]
+
+
+@dataclass(frozen=True)
+class Item:
+    """One piece of evidence, reduced to what the rules need."""
+
+    id: int
+    number: int
+    source: str
+    target: str
+    relations: frozenset[Triple]
+
+
+@dataclass(frozen=True)
+class FoundLink:
+    kind: Literal["supports", "contradicts"]
+    title: str
+    explanation: str
+    first: Item
+    second: Item
+
+
+@dataclass(frozen=True)
+class Shared:
+    """Two investigated domains use the same thing."""
+
+    statement: str
+    detail: str
+    evidence: tuple[int, ...]
+
+
+def _objects(item: Item, relation: str) -> dict[str, frozenset[str]]:
+    """What the evidence says about ``relation``: {subject: {objects}}"""
+    found: dict[str, set[str]] = defaultdict(set)
+    for subject, kind, value in item.relations:
+        if kind == relation:
+            found[subject].add(value)
+    return {k: frozenset(v) for k, v in found.items()}
+
+
+def compare(items: list[Item]) -> list[FoundLink]:
+    links = []
+    for a, b in combinations(items, 2):
+        links += _name_servers(a, b) + _countries(a, b) + _names(a, b) + _names(b, a)
+    return links
+
+
+def _name_servers(a: Item, b: Item) -> list[FoundLink]:
+    if a.source == b.source:
+        return []
+    left, right = _objects(a, "name_server"), _objects(b, "name_server")
+    result = []
+    for domain in left.keys() & right.keys():
+        if left[domain] == right[domain]:
+            result.append(
+                FoundLink(
+                    "supports",
+                    f"Two sources name the same name servers for {domain}",
+                    "The registry and DNS agree, so this information is current.",
+                    a,
+                    b,
+                )
+            )
+        else:
+            result.append(
+                FoundLink(
+                    "contradicts",
+                    f"Sources name different name servers for {domain}",
+                    "The registry and DNS do not agree. This happens while a domain moves to another "
+                    "provider, or when an entry is out of date.",
+                    a,
+                    b,
+                )
+            )
+    return result
+
+
+def _countries(a: Item, b: Item) -> list[FoundLink]:
+    result = []
+    for one, two in ((a, b), (b, a)):
+        registered, estimated = _objects(one, "registered_in"), _objects(two, "estimated_in")
+        for address in registered.keys() & estimated.keys():
+            here, there = min(registered[address]), min(estimated[address])
+            if here == there:
+                result.append(
+                    FoundLink(
+                        "supports",
+                        f"Two sources place {address} in {here}",
+                        "The registry and the region estimate name the same country.",
+                        one,
+                        two,
+                    )
+                )
+            else:
+                result.append(
+                    FoundLink(
+                        "contradicts",
+                        f"Sources place {address} in different countries",
+                        f"The registry says {here}, the region estimate says {there}. Large providers "
+                        "register addresses in one country and use them in another, so neither has to "
+                        "be wrong.",
+                        one,
+                        two,
+                    )
+                )
+    return result
+
+
+def _names(forward: Item, backward: Item) -> list[FoundLink]:
+    """A domain leads to an address, and the address carries a name of the same domain."""
+    result = []
+    for address, names in _objects(backward, "reverse_name").items():
+        for domain, addresses in _objects(forward, "resolves_to").items():
+            own = {n for n in names if registered_domain(n) == registered_domain(domain)}
+            if address in addresses and own:
+                result.append(
+                    FoundLink(
+                        "supports",
+                        f"{domain} and {address} point to each other",
+                        f"The domain leads to the address, and the address is named {min(own)}. The "
+                        "address is probably used mainly for this domain.",
+                        forward,
+                        backward,
+                    )
+                )
+    return result
+
+
+def shared_infrastructure(items: list[Item]) -> list[Shared]:
+    result = []
+    for a, b in combinations(items, 2):
+        if a.target == b.target:
+            continue
+        for relation, what, caution in (
+            (
+                "resolves_to",
+                "the same internet address",
+                "Hosting companies put many unrelated websites on one address.",
+            ),
+            (
+                "name_server",
+                "the same name servers",
+                "Large DNS providers give the same servers to many unrelated customers.",
+            ),
+        ):
+            left = _objects(a, relation).get(a.target, frozenset())
+            right = _objects(b, relation).get(b.target, frozenset())
+            # Address sets may overlap in part. Name servers must match completely to mean much.
+            if relation == "resolves_to":
+                common = left & right
+            else:
+                common = left if left == right else frozenset()
+            if common:
+                result.append(
+                    Shared(
+                        f"{a.target} and {b.target} use {what} and may be run by the same operator.",
+                        f"Shared: {', '.join(sorted(common)[:4])}. {caution} Look for further shared "
+                        "details before relying on this.",
+                        tuple(sorted({a.number, b.number})),
+                    )
+                )
+    unique = {s.statement: s for s in reversed(result)}
+    return list(reversed(unique.values()))

@@ -1,6 +1,7 @@
 """Tables for investigations and what they find."""
 
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import JSON, Column, DateTime, Float, ForeignKey, String, Table, Text
 from sqlalchemy import UniqueConstraint as Unique
@@ -23,6 +24,10 @@ class Investigation(Base):
     limits: Mapped[dict[str, int]] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(20), index=True)
     note: Mapped[str | None] = mapped_column(Text)
+    use_ai: Mapped[bool] = mapped_column(default=False)
+    ai_model: Mapped[str | None] = mapped_column(String(200))
+    #: Side notes of the AI analysis, such as open questions.
+    analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)
     active_seconds: Mapped[float] = mapped_column(Float, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime)
@@ -31,6 +36,8 @@ class Investigation(Base):
     evidence: Mapped[list["Evidence"]] = relationship(cascade=CASCADE, order_by="Evidence.number")
     entities: Mapped[list["Entity"]] = relationship(cascade=CASCADE, order_by="Entity.id")
     relations: Mapped[list["Relation"]] = relationship(cascade=CASCADE, order_by="Relation.id")
+    links: Mapped[list["Link"]] = relationship(cascade=CASCADE, order_by="Link.id")
+    conclusions: Mapped[list["Conclusion"]] = relationship(cascade=CASCADE, order_by="Conclusion.id")
 
 
 def _owner() -> Mapped[str]:
@@ -83,6 +90,8 @@ class Evidence(Base):
     source_url: Mapped[str | None] = mapped_column(Text)
     method: Mapped[str] = mapped_column(String(120))
     excerpt: Mapped[str] = mapped_column(Text)
+    #: Dated events for the timeline: [{"date": "2020-01-02", "label": "..."}]
+    events: Mapped[list[dict[str, str]]] = mapped_column(JSON, default=list)
     retrieved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
 
     entities: Mapped[list["Entity"]] = relationship(secondary=evidence_entities)
@@ -112,3 +121,34 @@ class Relation(Base):
     source_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
     target_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
     type: Mapped[str] = mapped_column(String(40))
+
+
+class Link(Base):
+    """Two pieces of evidence that support or contradict each other. Found by fixed rules."""
+
+    __tablename__ = "links"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    kind: Mapped[str] = mapped_column(String(20))
+    title: Mapped[str] = mapped_column(Text)
+    explanation: Mapped[str] = mapped_column(Text)
+    first_id: Mapped[int] = mapped_column(ForeignKey("evidence.id", ondelete="CASCADE"))
+    second_id: Mapped[int] = mapped_column(ForeignKey("evidence.id", ondelete="CASCADE"))
+
+
+class Conclusion(Base):
+    """Something concluded from evidence. Kept apart from evidence so the two never mix."""
+
+    __tablename__ = "conclusions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    #: summary, interpretation or hypothesis
+    kind: Mapped[str] = mapped_column(String(20))
+    #: "ai" or "rule"
+    origin: Mapped[str] = mapped_column(String(10))
+    statement: Mapped[str] = mapped_column(Text)
+    detail: Mapped[str] = mapped_column(Text)
+    evidence_numbers: Mapped[list[int]] = mapped_column(JSON)
+    confidence: Mapped[str] = mapped_column(String(10))

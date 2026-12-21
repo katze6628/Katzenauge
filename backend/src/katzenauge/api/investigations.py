@@ -1,27 +1,44 @@
 """HTTP endpoints for investigations."""
 
+import asyncio
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .. import __version__
+from ..ai.base import AIError
 from ..models import Evidence, Investigation, Relation, Task
+from ..modules.base import Step
 from ..modules.registry import STEPS
+from ..report.build import build_report
+from ..report.pdf import PdfUnavailable, create_pdf
+from ..research.analyst import Advice, Analyst
 from ..research.engine import NotPossible
+from ..research.internal import INTERNAL, InternalStep
 from ..research.plan import Plan, Scope, make_plan, read_targets
+from ..research.schemas import (
+    ConclusionOut,
+    Detail,
+    EntityOut,
+    EvidenceOut,
+    LinkOut,
+    RelationOut,
+    Summary,
+    TaskOut,
+    UTCTime,
+)
 from ..settings_store import ResearchSettings
 from .dependencies import Svc
 
 router = APIRouter(prefix="/api/v1", tags=["investigations"])
 
-UTCTime = Annotated[datetime, AfterValidator(lambda t: t.replace(tzinfo=UTC) if t.tzinfo is None else t)]
 StartingPoints = Annotated[list[Annotated[str, Field(max_length=2000)]], Field(min_length=1, max_length=20)]
 
 
@@ -30,84 +47,15 @@ class PlanRequest(BaseModel):
     scope: Scope = "full"
 
 
+class AdviceRequest(PlanRequest):
+    objective: str = Field(min_length=3, max_length=2000)
+
+
 class CreateRequest(PlanRequest):
     name: str = Field(default="", max_length=120)
     objective: str = Field(default="", max_length=2000)
     skipped_steps: list[str] = Field(default=[], max_length=50)
     limits: ResearchSettings | None = None
-
-
-class FromRow(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-
-class TaskOut(FromRow):
-    id: int
-    step: str
-    title: str
-    contacts: str
-    target: str
-    depth: int
-    status: Literal["pending", "running", "waiting", "done", "failed", "skipped"]
-    attempts: int
-    message: str | None
-    started_at: UTCTime | None
-    finished_at: UTCTime | None
-
-
-class EntityOut(FromRow):
-    type: str
-    value: str
-
-
-class EvidenceOut(FromRow):
-    id: str
-    task_id: int
-    topic: str
-    statement: str
-    meaning: str
-    nature: str
-    verification: str
-    confidence: str
-    reliability: str
-    source_name: str
-    source_url: str | None
-    method: str
-    excerpt: str
-    retrieved_at: UTCTime
-    entities: list[EntityOut]
-
-
-class RelationOut(BaseModel):
-    source: EntityOut
-    type: str
-    target: EntityOut
-    evidence: str
-
-
-class Summary(FromRow):
-    id: str
-    name: str
-    objective: str
-    starting_points: list[dict[str, str]]
-    status: Literal["running", "pausing", "paused", "completed", "cancelled"]
-    note: str | None
-    created_at: UTCTime
-    finished_at: UTCTime | None
-    evidence_count: int
-    steps_total: int
-    steps_ended: int
-    steps_failed: int
-
-
-class Detail(Summary):
-    scope: str
-    limits: ResearchSettings
-    skipped_steps: list[str]
-    active_seconds: float
-    tasks: list[TaskOut]
-    evidence: list[EvidenceOut]
-    relations: list[RelationOut]
 
 
 class RecentEvidence(BaseModel):
@@ -122,6 +70,10 @@ def evidence_id(number: int) -> str:
     return f"E-{number:03}"
 
 
+def _step(name: str) -> Step | InternalStep:
+    return INTERNAL[name] if name in INTERNAL else STEPS[name]
+
+
 def _columns(row: Any) -> dict[str, Any]:
     return {c.key: getattr(row, c.key) for c in row.__table__.columns}
 
@@ -132,7 +84,7 @@ def _not_found() -> HTTPException:
     )
 
 
-async def _detail(svc: Svc, identifier: str) -> Detail:
+async def load_detail(svc: Svc, identifier: str) -> Detail:
     query = (
         select(Investigation)
         .where(Investigation.id == identifier)
@@ -141,6 +93,8 @@ async def _detail(svc: Svc, identifier: str) -> Detail:
             selectinload(Investigation.evidence).selectinload(Evidence.entities),
             selectinload(Investigation.entities),
             selectinload(Investigation.relations),
+            selectinload(Investigation.links),
+            selectinload(Investigation.conclusions),
         )
     )
     async with svc.db.read() as session:
@@ -165,8 +119,9 @@ async def _detail(svc: Svc, identifier: str) -> Detail:
         steps_ended=sum(t.status in {"done", "failed", "skipped"} for t in item.tasks),
         steps_failed=sum(t.status == "failed" for t in item.tasks),
         tasks=[
-            TaskOut(**_columns(t), title=STEPS[t.step].title, contacts=STEPS[t.step].contacts)
-            for t in item.tasks
+            TaskOut(**_columns(t), title=_step(t.step).title, contacts=_step(t.step).contacts)
+            # Lookups first, then the closing steps, which is also the order they run in.
+            for t in sorted(item.tasks, key=lambda t: INTERNAL[t.step].rank if t.step in INTERNAL else 0)
         ],
         evidence=[
             EvidenceOut(
@@ -179,6 +134,26 @@ async def _detail(svc: Svc, identifier: str) -> Detail:
             for e in item.evidence
         ],
         relations=[relation(r) for r in item.relations],
+        links=[
+            LinkOut(
+                kind=x.kind,
+                title=x.title,
+                explanation=x.explanation,
+                evidence=[numbers[x.first_id], numbers[x.second_id]],
+            )
+            for x in item.links
+        ],
+        conclusions=[
+            ConclusionOut(
+                kind=c.kind,
+                origin=c.origin,
+                statement=c.statement,
+                detail=c.detail,
+                evidence=[evidence_id(n) for n in c.evidence_numbers],
+                confidence=c.confidence,
+            )
+            for c in item.conclusions
+        ],
     )
 
 
@@ -186,6 +161,21 @@ async def _detail(svc: Svc, identifier: str) -> Detail:
 async def plan(request: PlanRequest, svc: Svc) -> Plan:
     settings = await svc.settings.load()
     return make_plan(request.starting_points, request.scope, settings.research.max_depth, settings.sources)
+
+
+@router.post("/plan/advice", summary="Ask the local AI which steps help with the objective")
+async def advice(request: AdviceRequest, svc: Svc) -> Advice:
+    settings = await svc.settings.load()
+    result = make_plan(request.starting_points, request.scope, settings.research.max_depth, settings.sources)
+    if result.problems or not result.targets:
+        raise HTTPException(
+            422, {"code": "invalid_starting_point", "message": "Correct the starting points first."}
+        )
+    steps = {s.step: s.title for group in result.groups for s in group.steps if s.ready}
+    try:
+        return await Analyst(svc.ai).advise(settings.ai, request.objective, result.targets, steps)
+    except AIError as exc:
+        raise HTTPException(503, {"code": exc.code, "message": exc.message}) from exc
 
 
 @router.post("/investigations", status_code=201, summary="Create and start an investigation")
@@ -207,7 +197,7 @@ async def create(request: CreateRequest, svc: Svc) -> Detail:
         )
     except NotPossible as exc:
         raise HTTPException(422, {"code": "nothing_to_do", "message": str(exc)}) from exc
-    return await _detail(svc, identifier)
+    return await load_detail(svc, identifier)
 
 
 @router.get("/investigations", summary="All investigations, newest first")
@@ -260,16 +250,19 @@ async def recent_evidence(svc: Svc, limit: Annotated[int, Query(ge=1, le=50)] = 
 
 @router.get("/investigations/{identifier}", summary="One investigation with everything found")
 async def detail(identifier: str, svc: Svc) -> Detail:
-    return await _detail(svc, identifier)
+    return await load_detail(svc, identifier)
 
 
-@router.post("/investigations/{identifier}/{action}", summary="Pause, resume, cancel or retry")
-async def control(identifier: str, action: Literal["pause", "resume", "cancel", "retry"], svc: Svc) -> Detail:
+@router.post("/investigations/{identifier}/{action}", summary="Pause, resume, cancel, retry or analyse")
+async def control(
+    identifier: str, action: Literal["pause", "resume", "cancel", "retry", "analyse"], svc: Svc
+) -> Detail:
     actions: dict[str, Callable[[str], Awaitable[None]]] = {
         "pause": svc.engine.pause,
         "resume": svc.engine.resume,
         "cancel": svc.engine.cancel,
         "retry": svc.engine.retry,
+        "analyse": svc.engine.analyse,
     }
     try:
         await actions[action](identifier)
@@ -277,7 +270,7 @@ async def control(identifier: str, action: Literal["pause", "resume", "cancel", 
         raise _not_found() from exc
     except NotPossible as exc:
         raise HTTPException(409, {"code": "not_possible", "message": str(exc)}) from exc
-    return await _detail(svc, identifier)
+    return await load_detail(svc, identifier)
 
 
 @router.delete("/investigations/{identifier}", status_code=204, summary="Delete permanently")
@@ -291,7 +284,7 @@ async def delete(identifier: str, svc: Svc) -> None:
 
 @router.get("/investigations/{identifier}/events", summary="Announces changes (server-sent events)")
 async def events(identifier: str, svc: Svc) -> StreamingResponse:
-    await _detail(svc, identifier)
+    await load_detail(svc, identifier)
 
     async def stream() -> AsyncIterator[str]:
         async for changed in svc.engine.changes(identifier):
@@ -300,18 +293,44 @@ async def events(identifier: str, svc: Svc) -> StreamingResponse:
     return StreamingResponse(stream(), media_type="text/event-stream")
 
 
+@router.get(
+    "/investigations/{identifier}/report.pdf",
+    summary="The report as PDF",
+    response_class=Response,
+    responses={200: {"content": {"application/pdf": {}}}},
+)
+async def report(identifier: str, svc: Svc) -> Response:
+    data = await load_detail(svc, identifier)
+    if data.status in {"running", "pausing"}:
+        raise HTTPException(
+            409, {"code": "not_possible", "message": "Wait until the investigation has ended."}
+        )
+    options = (await svc.settings.load()).export
+    try:
+        content = await asyncio.to_thread(create_pdf, build_report(data), options)
+    except PdfUnavailable as exc:
+        raise HTTPException(503, {"code": "pdf_unavailable", "message": str(exc)}) from exc
+    await svc.audit.record("investigation.reported", id=identifier)
+    disposition = f'inline; filename="{_file_name(data.name)}.pdf"'
+    return Response(content, media_type="application/pdf", headers={"Content-Disposition": disposition})
+
+
+def _file_name(name: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")[:60]
+    return f"katzenauge-{safe or 'investigation'}"
+
+
 @router.get("/investigations/{identifier}/export", summary="Download as JSON")
 async def export(identifier: str, svc: Svc) -> JSONResponse:
-    data = await _detail(svc, identifier)
+    data = await load_detail(svc, identifier)
     await svc.audit.record("investigation.exported", id=identifier)
-    name = re.sub(r"[^A-Za-z0-9._-]+", "-", data.name).strip("-.")[:60] or "investigation"
     return JSONResponse(
         {
             "format": "katzenauge-investigation",
-            "format_version": 1,
+            "format_version": 2,
             "exported_at": datetime.now(UTC).isoformat(timespec="seconds"),
             "katzenauge_version": __version__,
             "investigation": data.model_dump(mode="json"),
         },
-        headers={"Content-Disposition": f'attachment; filename="katzenauge-{name}.json"'},
+        headers={"Content-Disposition": f'attachment; filename="{_file_name(data.name)}.json"'},
     )

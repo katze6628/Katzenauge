@@ -8,6 +8,7 @@ from .config import Config
 from .db import Database
 from .net import DnsClient, GuardedClient
 from .research.engine import Engine
+from .research.evaluator import Evaluator
 from .settings_store import SettingsStore
 
 
@@ -33,6 +34,7 @@ class Services:
         db = Database(config.database_path)
         settings, audit = SettingsStore(db), AuditLog(db)
         http, dns = http or GuardedClient(), dns or DnsClient()
+        ai = ai or AIService(config.allow_remote_ollama)
         return cls(
             config=config,
             db=db,
@@ -40,8 +42,8 @@ class Services:
             audit=audit,
             http=http,
             dns=dns,
-            ai=ai or AIService(config.allow_remote_ollama),
-            engine=Engine(db, settings, audit, http, dns),
+            ai=ai,
+            engine=Engine(db, settings, audit, http, dns, Evaluator(db, settings, ai)),
         )
 
     async def close(self) -> None:

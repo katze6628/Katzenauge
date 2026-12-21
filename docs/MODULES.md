@@ -20,6 +20,14 @@
 | `ip.location` | MaxMind GeoLite2 through RIPEstat | | |
 | `ip.reputation` | AbuseIPDB | | required |
 
+## Closing steps
+
+| Step | Uses AI | What it does |
+|---|---|---|
+| `research.follow_up` | yes | Picks discovered targets that are worth examining |
+| `research.compare` | no | Compares name servers, countries and names across sources, and finds shared infrastructure |
+| `research.analysis` | yes | Writes summary, conclusions and open questions |
+
 Known limits: expired certificates and ownership history are not covered. Only the first page of
 certificates is read. At most four addresses of a domain are examined.
 

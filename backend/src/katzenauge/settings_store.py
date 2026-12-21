@@ -59,6 +59,11 @@ class SourceSettings(Section):
         return value
 
 
+class ExportSettings(Section):
+    paper: Literal["A4", "Letter"] = "A4"
+    include_source_text: bool = True
+
+
 class PrivacySettings(Section):
     activity_retention_days: int = Field(default=90, ge=1, le=3650)
 
@@ -72,6 +77,7 @@ class AppSettings(BaseModel):
     ai: AISettings = Field(default_factory=AISettings)
     research: ResearchSettings = Field(default_factory=ResearchSettings)
     sources: SourceSettings = Field(default_factory=SourceSettings)
+    export: ExportSettings = Field(default_factory=ExportSettings)
     privacy: PrivacySettings = Field(default_factory=PrivacySettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
 
@@ -88,6 +94,7 @@ class PublicSettings(BaseModel):
     ai: AISettings
     research: ResearchSettings
     sources: ConfiguredSources
+    export: ExportSettings
     privacy: PrivacySettings
     logging: LoggingSettings
 
@@ -103,6 +110,7 @@ SECTIONS: dict[str, type[Section]] = {
     "ai": AISettings,
     "research": ResearchSettings,
     "sources": SourceSettings,
+    "export": ExportSettings,
     "privacy": PrivacySettings,
     "logging": LoggingSettings,
 }

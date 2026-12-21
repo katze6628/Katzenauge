@@ -20,6 +20,16 @@ class FakeOllama:
         self.running = True
         self.reply = '{"sum": 42}'
         self.requests: list[dict] = []
+        #: Replies by the kind of answer asked for. A list is used up one by one.
+        self.answers: dict[str, object] = {
+            "FollowUp": {"enough": True, "choices": []},
+            "Analysis": {
+                "summary": [{"text": "The site is hosted by EXAMPLE-AS.", "evidence": ["E-001"]}],
+                "interpretations": [],
+                "hypotheses": [],
+                "open_questions": [],
+            },
+        }
         self.models = {
             "text:8b": {"capabilities": ["completion"], "ctx": 4096},
             "eyes:12b": {"capabilities": ["completion", "vision"], "ctx": 131072},
@@ -62,10 +72,16 @@ class FakeOllama:
             )
         if path == "/api/chat":
             self.requests.append(body)
+            answer = self.answers.get(body.get("format", {}).get("title"), self.reply)
+            if isinstance(answer, list):
+                answer = answer.pop(0)
+            if isinstance(answer, httpx.Response):
+                return answer
+            content = answer if isinstance(answer, str) else json.dumps(answer)
             return httpx.Response(
                 200,
                 json={
-                    "message": {"content": self.reply},
+                    "message": {"content": content},
                     "total_duration": 1_500_000_000,
                     "eval_count": 9,
                 },

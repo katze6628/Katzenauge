@@ -22,6 +22,8 @@ class ModelInfo(BaseModel):
     context_length: int | None = None
     capabilities: list[str] = []
     runs_locally: bool = True
+    #: The model can think before it answers, which can be switched off or reduced.
+    thinks: bool = False
 
 
 class ChatResult(BaseModel):
@@ -53,6 +55,7 @@ class AIProvider(Protocol):
         temperature: float,
         context_tokens: int,
         timeout_seconds: float,
+        max_tokens: int = 1024,
     ) -> ChatResult: ...
 
     async def placement(self, model: str) -> Placement | None: ...

@@ -11,8 +11,9 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import dataclass, field
 from typing import Literal
 
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
+from ..ai.base import AIError
 from ..audit import AuditLog
 from ..db import Database, utcnow
 from ..identifiers import Identifier
@@ -22,11 +23,15 @@ from ..modules.base import Context, EntityRef, Result
 from ..modules.registry import STEPS, has_key, steps_for
 from ..net import DnsClient, GuardedClient, SourceError, SourceUnavailable
 from ..settings_store import ResearchSettings, SettingsStore
+from .evaluator import Evaluator
+from .internal import ANALYSIS, COMPARE, FOLLOW_UP, INTERNAL
 
 PARALLEL = 3
 ATTEMPTS = 3
 LONGEST_WAIT = 60.0
 UNFINISHED = ("pending", "running", "waiting")
+#: Steps that belong to collecting, which the limits apply to. The closing steps always run.
+COLLECTING = [*STEPS, FOLLOW_UP]
 
 
 class NotPossible(Exception):
@@ -50,10 +55,12 @@ class Engine:
         audit: AuditLog,
         http: GuardedClient,
         dns: DnsClient,
+        evaluator: Evaluator,
         delay: Callable[[int], float] = lambda attempt: 3.0 * attempt,
     ) -> None:
         self._db, self._settings, self._audit = db, settings, audit
         self._http, self._dns, self._delay = http, dns, delay
+        self._evaluator = evaluator
         self._runs: dict[str, _Run] = {}
         self._listeners: dict[str, set[asyncio.Event]] = {}
 
@@ -89,6 +96,8 @@ class Engine:
         limits: ResearchSettings,
     ) -> str:
         identifier = uuid.uuid4().hex
+        wanted = [i for i in INTERNAL.values() if i.uses_ai and i.id not in skipped]
+        model = await self._evaluator.ready_model() if wanted else None
         async with self._db.write() as session:
             item = Investigation(
                 id=identifier,
@@ -99,12 +108,18 @@ class Engine:
                 starting_points=[t.model_dump() for t in targets],
                 skipped_steps=skipped,
                 limits=limits.model_dump(),
+                use_ai=model is not None,
+                ai_model=model,
             )
             session.add(item)
         added = await self._add_steps(identifier, targets, depth=1)
         if not added:
             await self.delete(identifier)
             raise NotPossible("Choose at least one step that can run.")
+        closing = [COMPARE]
+        if model is not None:
+            closing += [i.id for i in wanted if i.id != FOLLOW_UP or limits.max_depth > 1]
+        await self._add_internal(identifier, closing)
         await self._audit.record("investigation.created", id=identifier)
         await self.resume(identifier)
         return identifier
@@ -163,12 +178,34 @@ class Engine:
             await session.execute(
                 update(Task).where(failed).values(status="pending", message=None, attempts=0)
             )
+            # What was concluded from the old findings has to be done again.
+            await session.execute(
+                update(Task)
+                .where(Task.investigation_id == identifier, Task.step.in_((COMPARE, ANALYSIS)))
+                .values(status="pending", message=None, attempts=0)
+            )
             await session.execute(
                 update(Investigation)
                 .where(Investigation.id == identifier)
                 # A new attempt gets a new time allowance.
                 .values(status="paused", active_seconds=0)
             )
+        await self.resume(identifier)
+
+    async def analyse(self, identifier: str) -> None:
+        """Compare the findings and let the AI write the summary, for the first time or again."""
+        if await self._status(identifier) not in {"completed", "cancelled"}:
+            raise NotPossible("Wait until the investigation has ended.")
+        try:
+            model = await self._evaluator.require_ready()
+        except AIError as exc:
+            raise NotPossible(exc.message) from exc
+        async with self._db.write() as session:
+            await session.execute(
+                delete(Task).where(Task.investigation_id == identifier, Task.step.in_((COMPARE, ANALYSIS)))
+            )
+        await self._add_internal(identifier, [COMPARE, ANALYSIS])
+        await self._set(identifier, status="paused", use_ai=True, ai_model=model)
         await self.resume(identifier)
 
     async def delete(self, identifier: str) -> None:
@@ -180,7 +217,7 @@ class Engine:
         async with self._db.write() as session:
             item = await session.get(Investigation, identifier)
             if item is not None:
-                for name in ("relations", "evidence", "entities", "tasks"):
+                for name in ("links", "conclusions", "relations", "evidence", "entities", "tasks"):
                     await session.refresh(item, [name])
                 await session.delete(item)
         self._notify(identifier)
@@ -238,52 +275,77 @@ class Engine:
         started = time.monotonic()
         keys = (await self._settings.load()).sources
         context = Context(self._http, self._dns, keys)
-        active: set[asyncio.Task[None]] = set()
-        limit_note: str | None = None
+        #: Running steps, and whether each is an internal one.
+        active: dict[asyncio.Task[None], bool] = {}
+        note: str | None = None
         try:
-            while True:
+            while (seen := run.stop) != "cancel":
                 left = limits.max_minutes * 60 - used - (time.monotonic() - started)
-                if left <= 0:
-                    limit_note = f"Stopped at the time limit of {limits.max_minutes} minutes."
-                    break
-                if run.stop == "cancel":
-                    break
-                if run.stop is None and limit_note is None:
-                    if await self._source_count(identifier) >= limits.max_sources:
-                        limit_note = f"Stopped at the limit of {limits.max_sources} sources."
-                    else:
-                        for task_id in await self._claim(identifier, PARALLEL - len(active)):
-                            active.add(asyncio.create_task(self._run_step(context, task_id, run.halt)))
+                collecting = await self._open_steps(identifier, COLLECTING)
+                if collecting and note is None:
+                    if left <= 0:
+                        note = f"Stopped searching at the time limit of {limits.max_minutes} minutes."
+                        await _stop(active)
+                        await self._skip(identifier, UNFINISHED, note)
+                    elif await self._source_count(identifier) >= limits.max_sources:
+                        note = f"Stopped searching at the limit of {limits.max_sources} sources."
+                if note is not None:
+                    await self._skip(identifier, ("pending",), note)
+                if run.stop == "pause" and any(active.values()):
+                    await _stop(active)  # an answer from the AI can take minutes
+                if run.stop is None:
+                    for task_id, internal in await self._claim(identifier, PARALLEL - len(active)):
+                        job = (
+                            self._run_internal(task_id)
+                            if internal
+                            else self._run_step(context, task_id, run.halt)
+                        )
+                        active[asyncio.create_task(job)] = internal
                 if not active:
                     break
                 run.wake.clear()
+                if run.stop != seen:  # the user acted just now
+                    continue
                 waker = asyncio.create_task(run.wake.wait())
                 done, _ = await asyncio.wait(
-                    {*active, waker}, timeout=left, return_when=asyncio.FIRST_COMPLETED
+                    {*active, waker},
+                    timeout=max(left, 0) if collecting and note is None else None,
+                    return_when=asyncio.FIRST_COMPLETED,
                 )
                 waker.cancel()
-                for finished in done - {waker}:
-                    active.discard(finished)
+                for finished in [task for task in active if task in done]:
+                    del active[finished]
                     finished.result()
         finally:
-            for task in active:
-                task.cancel()
-            await asyncio.gather(*active, return_exceptions=True)
+            await _stop(active)
             used += time.monotonic() - started
             await self._set(identifier, active_seconds=used)
 
         if run.stop == "cancel":
             await self._finish(identifier, "cancelled", "You cancelled this investigation.")
-        elif run.stop == "pause" and await self._open_steps(identifier) and limit_note is None:
+        elif run.stop == "pause" and await self._open_steps(identifier):
             async with self._db.write() as session:
                 await session.execute(
                     update(Task)
                     .where(Task.investigation_id == identifier, Task.status.in_(UNFINISHED))
                     .values(status="pending")
                 )
-            await self._set(identifier, status="paused", note=None)
+            await self._set(identifier, status="paused", note=note)
         else:
-            await self._finish(identifier, "completed", limit_note)
+            await self._finish(identifier, "completed", note)
+
+    async def _skip(self, identifier: str, states: tuple[str, ...], note: str) -> None:
+        async with self._db.write() as session:
+            await session.execute(
+                update(Task)
+                .where(
+                    Task.investigation_id == identifier,
+                    Task.step.in_(COLLECTING),
+                    Task.status.in_(states),
+                )
+                .values(status="skipped", message=note, finished_at=utcnow())
+            )
+        self._notify(identifier)
 
     async def _finish(self, identifier: str, status: str, note: str | None) -> None:
         async with self._db.write() as session:
@@ -295,12 +357,14 @@ class Engine:
         await self._set(identifier, status=status, note=note, finished_at=utcnow())
         await self._audit.record(f"investigation.{status}", id=identifier)
 
-    async def _open_steps(self, identifier: str) -> int:
+    async def _open_steps(self, identifier: str, steps: list[str] | None = None) -> int:
         query = (
             select(func.count())
             .select_from(Task)
             .where(Task.investigation_id == identifier, Task.status.in_(UNFINISHED))
         )
+        if steps is not None:
+            query = query.where(Task.step.in_(steps))
         async with self._db.session() as session:
             return await session.scalar(query) or 0
 
@@ -311,20 +375,22 @@ class Engine:
         async with self._db.session() as session:
             return await session.scalar(query) or 0
 
-    async def _claim(self, identifier: str, count: int) -> list[int]:
+    async def _claim(self, identifier: str, count: int) -> list[tuple[int, bool]]:
+        """Mark the next steps as running. Returns their ids and whether they are internal."""
         async with self._db.write() as session:
-            query = (
-                select(Task)
-                .where(Task.investigation_id == identifier, Task.status == "pending")
-                .order_by(Task.depth, Task.id)
-                .limit(count)
-            )
-            tasks = list(await session.scalars(query)) if count > 0 else []
-            for task in tasks:
+            query = select(Task).where(Task.investigation_id == identifier, Task.status.in_(UNFINISHED))
+            open_tasks = list(await session.scalars(query.order_by(Task.depth, Task.id)))
+            lookups = [t for t in open_tasks if t.step in STEPS]
+            if lookups:
+                chosen = [t for t in lookups if t.status == "pending"][: max(count, 0)]
+            else:  # internal steps need all findings, so they wait for the lookups
+                chosen = sorted(open_tasks, key=lambda t: INTERNAL[t.step].rank)[:1]
+                chosen = [t for t in chosen if t.status == "pending"]
+            for task in chosen:
                 task.status, task.started_at, task.message = "running", utcnow(), None
-        if tasks:
+        if chosen:
             self._notify(identifier)
-        return [task.id for task in tasks]
+        return [(t.id, t.step in INTERNAL) for t in chosen]
 
     async def _update_task(self, task: Task, **values: object) -> None:
         async with self._db.write() as session:
@@ -369,6 +435,67 @@ class Engine:
         LOGGER.warning("step.gave_up", extra={"data": {"step": step.id, "reason": message}})
         await self._update_task(task, status="failed", message=message, finished_at=utcnow())
 
+    async def _run_internal(self, task_id: int) -> None:
+        async with self._db.session() as session:
+            task = await session.get_one(Task, task_id)
+        owner = task.investigation_id
+        await self._update_task(task, status="running", attempts=task.attempts + 1)
+        try:
+            if task.step == COMPARE:
+                message = await self._evaluator.compare(owner)
+            elif task.step == ANALYSIS:
+                message = await self._evaluator.analyse(owner)
+            else:
+                message = await self._look_further(task)
+        except AIError as exc:
+            LOGGER.warning("ai.failed", extra={"data": {"step": task.step, "code": exc.code}})
+            await self._update_task(task, status="failed", message=exc.message, finished_at=utcnow())
+        except Exception as exc:
+            LOGGER.error("step.failed", exc_info=exc, extra={"data": {"step": task.step}})
+            await self._update_task(
+                task,
+                status="failed",
+                finished_at=utcnow(),
+                message="Something went wrong inside Katzenauge. The log file has the details.",
+            )
+        else:
+            await self._update_task(task, status="done", message=message, finished_at=utcnow())
+
+    async def _look_further(self, task: Task) -> str:
+        """Let the AI pick further targets, one level deeper than everything so far."""
+        owner = task.investigation_id
+        async with self._db.session() as session:
+            item = await session.get_one(Investigation, owner)
+            deepest = await session.scalar(
+                select(func.max(Task.depth)).where(Task.investigation_id == owner, Task.step.in_(list(STEPS)))
+            )
+        depth, allowed = (deepest or 0) + 1, item.limits["max_depth"]
+        if depth > allowed:
+            return f"The depth limit of {allowed} is reached."
+        chosen = await self._evaluator.follow_up(owner)
+        if not chosen:
+            return "The AI found no further target that would help."
+        if not await self._add_steps(owner, [target for target, _ in chosen], depth):
+            return "The AI suggested more targets, but the limit for steps is reached."
+        if depth < allowed:
+            await self._add_internal(owner, [FOLLOW_UP], int(task.target.split()[-1]) + 1)
+        return "Chosen by the AI: " + " ".join(f"{t.value} ({reason})" for t, reason in chosen)
+
+    async def _add_internal(self, identifier: str, steps: list[str], number: int = 1) -> None:
+        async with self._db.write() as session:
+            session.add_all(
+                Task(
+                    investigation_id=identifier,
+                    step=step,
+                    target_type="all",
+                    depth=0,
+                    target=f"Round {number}" if step == FOLLOW_UP else "All findings",
+                    status="pending",
+                    attempts=0,
+                )
+                for step in steps
+            )
+
     # --- saving results -----------------------------------------------------------
 
     async def _store(self, task: Task, result: Result) -> None:
@@ -405,7 +532,6 @@ class Engine:
                     investigation_id=owner,
                     task_id=task.id,
                     number=number,
-                    # Cross-checking against other sources arrives in stage 3.
                     verification="single_source",
                     **values,
                 )
@@ -445,12 +571,15 @@ class Engine:
             existing = {
                 (step, target)
                 for step, target in await session.execute(
-                    select(Task.step, Task.target).where(Task.investigation_id == identifier)
+                    select(Task.step, Task.target).where(
+                        Task.investigation_id == identifier, Task.step.in_(list(STEPS))
+                    )
                 )
             }
             for target in targets:
                 for step in steps_for(target, item.scope):
-                    key = (step.id, target.value)
+                    aim = step.aim(target.value)
+                    key = (step.id, aim)
                     if (
                         key in existing
                         or step.id in item.skipped_steps
@@ -465,10 +594,17 @@ class Engine:
                             investigation_id=identifier,
                             step=step.id,
                             target_type=target.type,
-                            target=target.value,
+                            target=aim,
                             depth=depth,
                             status="pending",
                             attempts=0,
                         )
                     )
         return added
+
+
+async def _stop(active: dict[asyncio.Task[None], bool]) -> None:
+    for task in active:
+        task.cancel()
+    await asyncio.gather(*active, return_exceptions=True)
+    active.clear()

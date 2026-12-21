@@ -20,6 +20,7 @@ program starts, so they are environment variables:
 | Image understanding | Automatic | Automatic, always on, always off |
 | Research limits | 30 min, 60 sources, 80 steps, depth 3 | Copied into each new investigation |
 | Outside services | none | Optional keys for AbuseIPDB and Cert Spotter |
+| Reports | A4, with source text | A4 or Letter, with or without what each source said |
 | Keep activity for | 90 days | 1 to 3650 |
 
 Keys are stored unencrypted in the database, which only your user account can read. They are never

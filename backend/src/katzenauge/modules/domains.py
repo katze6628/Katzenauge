@@ -8,10 +8,15 @@ from ipaddress import ip_address
 from ..identifiers import Identifier, is_public, registered_domain
 from ..net import NotFound
 from . import rdap
-from .base import Context, EntityRef, Finding, RelationRef, Result, Step, shorten
+from .base import Context, EntityRef, Event, Finding, RelationRef, Result, Step, shorten
 
 MAX_NAMES = 200
 MAX_ADDRESSES = 4
+EVENTS = {
+    "Registered": "was registered",
+    "Last changed": "had its registration changed",
+    "Expires": "registration runs out unless it is renewed",
+}
 CERTSPOTTER = "https://api.certspotter.com/v1/issuances"
 
 
@@ -28,6 +33,15 @@ def _registration(domain: str, source: str, url: str | None, method: str, excerp
             other = EntityRef(type="organization", value=name)
             entities.append(other)
             relations.append(RelationRef(source=own, type=kind, target=other))
+    for name in _hosts(n.split()[0] for n in excerpt.get("Name servers", "").split(",") if n.strip()):
+        other = EntityRef(type="domain", value=name)
+        entities.append(other)
+        relations.append(RelationRef(source=own, type="name_server", target=other))
+    events = [
+        Event(date=excerpt[key], label=f"{domain} {what}")
+        for key, what in EVENTS.items()
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", excerpt.get(key, ""))
+    ]
     holder = (
         f"The registry names {excerpt['Holder']} as the holder. "
         if "Holder" in excerpt
@@ -46,6 +60,7 @@ def _registration(domain: str, source: str, url: str | None, method: str, excerp
         method=method,
         entities=entities,
         relations=relations,
+        events=events,
         excerpt=shorten("\n".join(f"{k}: {v}" for k, v in excerpt.items())),
     )
 
@@ -228,6 +243,12 @@ async def certificates(ctx: Context, domain: str) -> Result:
     found = sorted(n for n in names if not n.startswith("*.") and n != domain)
     if not issued:
         return Result(note="No valid certificates were found in the public logs.")
+    newest = max((str(entry.get("not_before", ""))[:10] for entry in issued), default="")
+    events = (
+        [Event(date=newest, label=f"Newest valid certificate for {domain} was issued")]
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", newest)
+        else []
+    )
     url = f"{CERTSPOTTER}?domain={domain}&include_subdomains=true&expand=dns_names"
     own = EntityRef(type="domain", value=domain)
     shown = found[:MAX_NAMES]
@@ -254,6 +275,7 @@ async def certificates(ctx: Context, domain: str) -> Result:
                 excerpt=shorten("\n".join(sorted(names))),
                 entities=[own, *others],
                 relations=[RelationRef(source=o, type="subdomain_of", target=own) for o in others],
+                events=events,
             )
         ],
         note="Only the first page of certificates was read, so more names may exist."
@@ -290,6 +312,7 @@ STEPS = [
         "the responsible registry",
         registration,
         quick=True,
+        aim=registered_domain,
     ),
     Step(
         "domain.dns",

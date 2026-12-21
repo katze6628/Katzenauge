@@ -196,6 +196,7 @@ def test_domain_investigation(client, internet):
         "ip.registration",
         "ip.reverse",
         "ip.location",
+        "research.compare",
     }
     assert [e["id"] for e in data["evidence"]] == [f"E-{n:03}" for n in range(1, len(data["evidence"]) + 1)]
     statements = "\n".join(e["statement"] for e in data["evidence"])
@@ -305,8 +306,8 @@ LIMITS = {"max_minutes": 5, "max_sources": 50, "max_tasks": 50, "max_depth": 3}
 @pytest.mark.parametrize(
     ("limit", "check"),
     [
-        ({"max_depth": 1}, lambda d: all(t["step"].startswith("domain.") for t in d["tasks"])),
-        ({"max_tasks": 2}, lambda d: d["steps_total"] == 2),
+        ({"max_depth": 1}, lambda d: not [t for t in d["tasks"] if t["step"].startswith("ip.")]),
+        ({"max_tasks": 2}, lambda d: d["steps_total"] == 3),
         (
             {"max_sources": 1},
             lambda d: "limit of 1 sources" in d["note"] and any(t["status"] == "skipped" for t in d["tasks"]),
@@ -331,7 +332,8 @@ def test_pause_resume_and_cancel(client, dns):
     act(client, identifier, "resume")
     done = wait(client, identifier)
     assert done["status"] == "completed"
-    assert done["evidence"][: len(paused["evidence"])] == paused["evidence"]
+    before = [(e["id"], e["statement"]) for e in paused["evidence"]]
+    assert [(e["id"], e["statement"]) for e in done["evidence"]][: len(before)] == before
     assert act(client, identifier, "cancel").status_code == 409
 
 
@@ -439,14 +441,14 @@ def test_export_is_complete_and_safely_named(client):
     response = client.get(f"{API}/investigations/{identifier}/export")
     assert response.headers["content-disposition"] == 'attachment; filename="katzenauge-Gr-e-..-x.json"'
     assert response.json()["investigation"]["evidence"] == data["evidence"]
-    assert response.json()["format_version"] == 1
+    assert response.json()["format_version"] == 2
 
 
 def test_lists_for_the_dashboard(client):
     identifier = start(client)
     wait(client, identifier)
     entry = client.get(f"{API}/investigations").json()[0]
-    assert entry["steps_total"] == entry["steps_ended"] == 7
+    assert entry["steps_total"] == entry["steps_ended"] == 8
     recent = client.get(f"{API}/evidence/recent?limit=2").json()
     assert len(recent) == 2 and recent[0]["investigation_id"] == identifier
 

@@ -27,7 +27,6 @@ export const destinations: Destination[] = [
     summary: "Names, dates and topics across your files." } },
   { path: "/graph", label: "Connections", icon: Share2, planned: { stage: 6,
     summary: "A map of how findings relate. Every line leads to the evidence behind it." } },
-  { path: "/reports", label: "Reports", icon: NotebookText, planned: { stage: 3,
-    summary: "Finished reports with sources and confidence levels, ready to save as PDF." } },
+  { path: "/reports", label: "Reports", icon: NotebookText },
   { path: "/settings", label: "Settings", icon: Settings },
 ];

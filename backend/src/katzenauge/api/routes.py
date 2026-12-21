@@ -53,7 +53,7 @@ async def get_settings(svc: Svc) -> PublicSettings:
 
 @router.patch("/settings/{section}", summary="Change part of one settings section")
 async def patch_settings(
-    section: Literal["appearance", "ai", "research", "sources", "privacy", "logging"],
+    section: Literal["appearance", "ai", "research", "sources", "export", "privacy", "logging"],
     changes: dict[str, Any],
     svc: Svc,
 ) -> PublicSettings:

@@ -20,6 +20,7 @@ export interface Settings {
   research: Limits;
   /** True when a key is saved. The key itself is never sent to the browser. */
   sources: Record<SourceKey, boolean>;
+  export: { paper: "A4" | "Letter"; include_source_text: boolean };
   privacy: { activity_retention_days: number };
   logging: { level: "DEBUG" | "INFO" | "WARNING" | "ERROR" };
 }
@@ -124,13 +125,14 @@ export interface Evidence {
   statement: string;
   meaning: string;
   nature: "observed" | "reported" | "interpretation" | "hypothesis";
-  verification: string;
+  verification: "single_source" | "corroborated" | "disputed";
   confidence: Level;
   reliability: Level;
   source_name: string;
   source_url: string | null;
   method: string;
   excerpt: string;
+  events: { date: string; label: string }[];
   retrieved_at: string;
   entities: Entity[];
 }
@@ -144,6 +146,28 @@ export interface Investigation extends Summary {
   tasks: Task[];
   evidence: Evidence[];
   relations: Relation[];
+  use_ai: boolean;
+  ai_model: string | null;
+  links: SourceLink[];
+  conclusions: Conclusion[];
+  analysis: { open_questions: string[]; rejected: number; left_out: number } | null;
+}
+
+export interface SourceLink { kind: "supports" | "contradicts"; title: string; explanation: string; evidence: string[] }
+
+export interface Conclusion {
+  kind: "summary" | "interpretation" | "hypothesis";
+  origin: "ai" | "rule";
+  statement: string;
+  detail: string;
+  evidence: string[];
+  confidence: Level;
+}
+
+export interface Advice {
+  understanding: string;
+  cannot_answer: string;
+  steps: { step: string; keep: boolean; reason: string }[];
 }
 
 export interface RecentEvidence {

@@ -65,6 +65,10 @@ async def registration(ctx: Context, address: str) -> Result:
         other = EntityRef(type="organization", value=owner)
         entities.append(other)
         relations.append(RelationRef(source=own, type="assigned_to", target=other))
+    if code := str(record.get("country") or ""):
+        land = EntityRef(type="country", value=COUNTRIES.get(code.upper(), code))
+        entities.append(land)
+        relations.append(RelationRef(source=own, type="registered_in", target=land))
     name = owner or record.get("name") or "an operator that is not named"
     contact = " Misuse can be reported to the abuse contact." if fields["Abuse contact"] else ""
     return Result(

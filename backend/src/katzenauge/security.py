@@ -40,7 +40,9 @@ async def guard(request: Request, call_next: Callable[[Request], Awaitable[Respo
         if int(length) > MAX_BODY_BYTES:
             return _refuse(413, "too_large", "The request is too large.")
     response = await call_next(request)
-    response.headers["Content-Security-Policy"] = CSP
+    # Browsers show PDF files in a viewer of their own, which this policy could stop.
+    if response.headers.get("content-type") != "application/pdf":
+        response.headers["Content-Security-Policy"] = CSP
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cross-Origin-Resource-Policy"] = "same-origin"

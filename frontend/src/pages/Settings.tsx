@@ -14,6 +14,7 @@ const sections = [
   { id: "ai", label: "Local AI" },
   { id: "limits", label: "Research limits" },
   { id: "sources", label: "Outside services" },
+  { id: "reports", label: "Reports" },
   { id: "privacy", label: "Privacy and storage" },
   { id: "system", label: "System check" },
 ];
@@ -38,7 +39,7 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="mt-4 hidden px-3 text-sm text-soft md:block">
-            Web search and report options will appear here with the features that use them.
+            Web search will appear here with the features that use it.
           </p>
         </nav>
         <div className="min-w-0">
@@ -48,6 +49,7 @@ export function SettingsPage() {
           {settings.data && section === "ai" && <LocalAI settings={settings.data} />}
           {settings.data && section === "limits" && <Limits settings={settings.data} />}
           {settings.data && section === "sources" && <Sources settings={settings.data} />}
+          {settings.data && section === "reports" && <Reports settings={settings.data} />}
           {settings.data && section === "privacy" && <Privacy settings={settings.data} />}
           {settings.data && section === "system" && <System settings={settings.data} />}
         </div>
@@ -227,7 +229,7 @@ function LocalAI({ settings }: { settings: AllSettings }) {
 const Limits = ({ settings }: { settings: AllSettings }) => (
   <>
     <Heading title="Research limits">
-      An investigation stops when it reaches any of these. Changes apply to new investigations.
+      The search stops when it reaches any of these. The comparison and summary still run. Changes apply to new investigations.
     </Heading>
     <NumberForm section="research" values={settings.research} fields={[
       { key: "max_minutes", label: "Time", help: "Minutes per investigation.", min: 1, max: 720 },
@@ -251,6 +253,33 @@ function Sources({ settings }: { settings: AllSettings }) {
         <KeyForm name="certspotter_key" label="Cert Spotter" saved={settings.sources.certspotter_key}
           help="Finds subdomains in public certificates. Works without a key for occasional personal use. A key from sslmate.com allows more searches." />
       </div>
+    </>
+  );
+}
+
+function Reports({ settings }: { settings: AllSettings }) {
+  const save = useSaveSettings("export");
+  return (
+    <>
+      <Heading title="Reports">How PDF reports are made.</Heading>
+      <div className="divide-y divide-line border-y border-line">
+        <Field id="paper" label="Paper size" help="A4 is usual in Europe, Letter in North America.">
+          <select id="paper" value={settings.export.paper} aria-describedby="paper-help" className={inputClass}
+            onChange={(event) => save.mutate({ paper: event.target.value as "A4" | "Letter" })}>
+            <option value="A4">A4</option>
+            <option value="Letter">Letter</option>
+          </select>
+        </Field>
+        <label className="flex cursor-pointer items-start gap-4 py-4">
+          <input type="checkbox" className="mt-1 size-5 accent-amber" checked={settings.export.include_source_text}
+            onChange={(event) => save.mutate({ include_source_text: event.target.checked })} />
+          <span>
+            <span className="block font-semibold">Include what each source said</span>
+            <span className="text-soft">Makes reports longer but easier to check.</span>
+          </span>
+        </label>
+      </div>
+      <Problem error={save.error} />
     </>
   );
 }
@@ -285,6 +314,7 @@ function describe(entry: Activity): string {
     "investigation.completed": "Finished an investigation",
     "investigation.cancelled": "Cancelled an investigation",
     "investigation.deleted": "Deleted an investigation",
+    "investigation.reported": "Created a report",
     "investigation.exported": "Exported an investigation",
   };
   if (actions[entry.action]) return actions[entry.action]!;

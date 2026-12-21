@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { api, useSettings, type Investigation, type Limits, type Plan, type Scope } from "../api";
+import { api, useAIStatus, useSettings, type Advice, type Investigation, type Limits, type Plan, type Scope } from "../api";
 import { Advanced, Button, Field, inputClass, Page, Problem } from "../components/ui";
 
 const limitFields: [keyof Limits, string, string, number][] = [
@@ -10,6 +10,37 @@ const limitFields: [keyof Limits, string, string, number][] = [
   ["max_tasks", "Steps", "Individual lookups.", 1000],
   ["max_depth", "Depth", "1 examines only your starting points.", 10],
 ];
+
+const aiSteps: [string, string, string][] = [
+  ["research.follow_up", "Look further if it helps", "The AI may pick up to three discovered domains or addresses per round. The same steps then run for them, within your limits."],
+  ["research.analysis", "Write a summary", "The AI answers your question from the findings. Statements without matching evidence are discarded."],
+];
+
+function AdviceBox({ advice, pending, error, skipped, onApply }: {
+  advice?: Advice; pending: boolean; error: unknown; skipped: string[]; onApply: (ids: string[]) => void;
+}) {
+  const drop = advice?.steps.filter((step) => !step.keep).map((step) => step.step) ?? [];
+  const open = drop.some((id) => !skipped.includes(id));
+  return (
+    <div role="status">
+      {pending && <p className="mt-5 text-soft">The AI is reading your objective. You can start without waiting.</p>}
+      {Boolean(error) && <p className="mt-5 text-soft">The AI could not review the plan: {(error as Error).message}</p>}
+      {advice && (
+        <div className="mt-6 max-w-2xl rounded-2xl bg-panel p-5">
+          <h2 className="font-bold">What the AI understood</h2>
+          <p className="mt-1">{advice.understanding}</p>
+          {advice.cannot_answer && <p className="mt-2 text-soft">These steps cannot answer: {advice.cannot_answer}</p>}
+          {drop.length === 0 && <p className="mt-2 text-soft">It suggests keeping all steps.</p>}
+          {open && (
+            <Button className="mt-4" onClick={() => onApply([...new Set([...skipped, ...drop])])}>
+              Leave out {drop.length === 1 ? "the suggested step" : `the ${drop.length} suggested steps`}
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function NewInvestigation() {
   const location = useLocation();
@@ -28,11 +59,21 @@ export function NewInvestigation() {
   const list = points.split(/[\s,;]+/).filter(Boolean);
   const effective = settings.data && { ...settings.data.research, ...limits };
 
+  const ai = useAIStatus().data;
+  const ready = ai?.state === "ready";
+  const advice = useMutation({
+    mutationFn: () => api<Advice>("/plan/advice", "POST", { starting_points: list, scope, objective }),
+  });
+  const askAdvice = advice.mutate;
+
   const plan = useMutation({
     mutationFn: () => api<Plan>("/plan", "POST", { starting_points: list, scope }),
     onSuccess: (result) => {
+      const usable = result.problems.length === 0 && result.targets.length > 0;
       setSkipped([]);
-      setReviewing(result.problems.length === 0 && result.targets.length > 0);
+      setReviewing(usable);
+      advice.reset();
+      if (usable && ready && objective.trim().length >= 3) askAdvice();
     },
   });
   const create = useMutation({
@@ -56,13 +97,17 @@ export function NewInvestigation() {
       .filter((group) => !group.follow_up)
       .flatMap((group) => group.steps)
       .filter((step) => step.ready && !skipped.includes(step.step)).length;
+    const suggestion = (id: string) => advice.data?.steps.find((step) => step.step === id && !step.keep)?.reason;
+    const toggle = (id: string) =>
+      setSkipped(skipped.includes(id) ? skipped.filter((entry) => entry !== id) : [...skipped, id]);
     const groups = plan.data.groups.filter((group) => !group.follow_up || (effective?.max_depth ?? 2) > 1);
     return (
       <div>
         <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight outline-none">Review the plan</h1>
         <p className="mt-2 max-w-[62ch] text-lg text-soft">
-          Nothing has been searched yet. These steps follow fixed rules. Planning by the AI arrives in stage 3.
+          Nothing has been searched yet. Untick any step you do not want.
         </p>
+        <AdviceBox advice={advice.data} pending={advice.isPending} error={advice.error} skipped={skipped} onApply={setSkipped} />
         <div className="mt-8 space-y-10">
           {groups.map((group) => (
             <fieldset key={`${group.target_type}${group.follow_up}`}>
@@ -78,12 +123,14 @@ export function NewInvestigation() {
                     <label className={`flex items-start gap-4 py-4 ${step.ready ? "cursor-pointer" : ""}`}>
                       <input type="checkbox" className="mt-1 size-5 accent-amber" disabled={!step.ready}
                         checked={step.ready && !skipped.includes(step.step)}
-                        onChange={(event) => setSkipped(event.target.checked
-                          ? skipped.filter((id) => id !== step.step) : [...skipped, step.step])} />
+                        onChange={() => toggle(step.step)} />
                       <span>
                         <span className="block font-semibold">{step.title}</span>
                         <span className="text-soft">
                           {step.ready ? `Asks ${step.contacts}` : `Not available until you save a key for ${step.contacts}. `}
+                          {suggestion(step.step) && step.ready && (
+                            <span className="block text-ink">The AI suggests leaving this out: {suggestion(step.step)}</span>
+                          )}
                           {!step.ready && <Link to="/settings/sources" className="text-ink underline">Add a key</Link>}
                         </span>
                       </span>
@@ -94,6 +141,24 @@ export function NewInvestigation() {
             </fieldset>
           ))}
         </div>
+        <fieldset className="mt-10">
+          <legend className="text-xl font-bold">Then, on this computer</legend>
+          <p className="mt-1 text-soft">The findings are always compared with each other. Your local AI can do more.</p>
+          <ul className="mt-3 divide-y divide-line border-y border-line">
+            {aiSteps.filter(([id]) => id !== "research.follow_up" || (effective?.max_depth ?? 2) > 1).map(([id, title, help]) => (
+              <li key={id}>
+                <label className={`flex items-start gap-4 py-4 ${ready ? "cursor-pointer" : ""}`}>
+                  <input type="checkbox" className="mt-1 size-5 accent-amber" disabled={!ready}
+                    checked={ready && !skipped.includes(id)} onChange={() => toggle(id)} />
+                  <span><span className="block font-semibold">{title}</span><span className="text-soft">{help}</span></span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          {!ready && ai && (
+            <p className="mt-3">{ai.title}. <Link to="/settings/ai" className="underline">Set up local AI</Link></p>
+          )}
+        </fieldset>
         <p className="mt-6 max-w-[62ch] text-soft">
           The services named here learn which domain or address you look up. Your objective and results stay on this computer.
         </p>
@@ -122,7 +187,7 @@ export function NewInvestigation() {
         </div>
         <div>
           <label htmlFor="objective" className="font-semibold">What do you want to find out? <span className="font-normal text-soft">Optional</span></label>
-          <p id="objective-help" className="text-soft">A note for you and the export. It does not change the steps yet.</p>
+          <p id="objective-help" className="text-soft">Your local AI uses this to review the plan and write the summary.</p>
           <textarea id="objective" rows={2} maxLength={2000} value={objective} aria-describedby="objective-help"
             onChange={(event) => setObjective(event.target.value)} className={`${inputClass} mt-2 py-2.5`} />
         </div>

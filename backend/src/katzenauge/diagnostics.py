@@ -13,6 +13,7 @@ from sqlalchemy import text
 from .ai.service import AIStatus
 from .config import Config
 from .db import Database
+from .report import pdf
 
 GIB = 1024**3
 
@@ -89,6 +90,14 @@ async def _exiftool() -> Check:
     )
 
 
+def _pdf() -> Check:
+    reason = pdf.available()
+    if reason is None:
+        return Check(id="pdf", label="PDF reports", status="ok", message="Ready.")
+    message, _, fix = reason.partition(" Run: ")
+    return Check(id="pdf", label="PDF reports", status="attention", message=message, fix=fix or None)
+
+
 async def _tesseract() -> Check:
     listing = await _output("tesseract", "--list-langs")
     label = "Text in images (Tesseract)"
@@ -159,4 +168,4 @@ async def run_checks(config: Config, db: Database, ai: AIStatus) -> list[Check]:
         status="ok",
         message=f"Version {'.'.join(map(str, sys.version_info[:3]))}.",
     )
-    return [_ai(ai), graphics_check(), database, _disk(config), exiftool, tesseract, python]
+    return [_ai(ai), graphics_check(), database, _disk(config), _pdf(), exiftool, tesseract, python]

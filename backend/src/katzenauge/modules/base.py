@@ -30,6 +30,13 @@ class RelationRef(BaseModel, frozen=True):
     target: EntityRef
 
 
+class Event(BaseModel):
+    """Something that happened on a known day, for the timeline."""
+
+    date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    label: str
+
+
 class Finding(BaseModel):
     topic: Literal["registration", "dns", "certificates", "network", "location", "reputation"]
     statement: str
@@ -45,6 +52,7 @@ class Finding(BaseModel):
     excerpt: str = Field(max_length=4000)
     entities: list[EntityRef] = []
     relations: list[RelationRef] = []
+    events: list[Event] = []
 
 
 class Result(BaseModel):
@@ -76,6 +84,8 @@ class Step:
     #: Name of the key in ``SourceSettings`` without which the step cannot run.
     needs_key: str | None = None
     timeout_seconds: float = 60
+    #: Reduces a target to what the source is asked about, so that nothing is asked twice.
+    aim: Callable[[str], str] = str
 
 
 def shorten(text: str, limit: int = 4000) -> str:
