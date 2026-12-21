@@ -1,5 +1,5 @@
 # Katzenauge
-
+<img width="1672" height="941" alt="Untitled" src="https://github.com/user-attachments/assets/0a70a8e0-76b1-446c-bc2b-a4cbab0fce55" />
 **Privacy-first. Locally powered. Intelligence-driven.**
 
 Katzenauge is an autonomous, locally operated OSINT intelligence platform designed to collect, analyze, correlate, and organize information from publicly available and authorized sources.
