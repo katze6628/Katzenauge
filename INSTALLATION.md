@@ -1,0 +1,54 @@
+# Installation on Debian 13
+
+## 1. System packages
+
+```bash
+sudo apt update
+sudo apt install python3-venv libimage-exiftool-perl tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
+```
+
+ExifTool and Tesseract are first used in stage 4. The system check mentions them until they are installed.
+Node.js is not needed: the finished interface is included.
+
+## 2. Ollama
+
+Install Ollama from https://ollama.com and download at least one model that fits in your graphics
+memory. For a Radeon RX 7900 XTX, Ollama's hardware guide asks for the ROCm v7 driver:
+https://docs.ollama.com/gpu
+
+```bash
+ollama list    # shows your models
+```
+
+## 3. Katzenauge
+
+```bash
+./install.sh
+./katzenauge
+```
+
+The installer creates `.venv` in this folder and installs exact package versions, checked by hash.
+It does not use sudo.
+
+## Check everything
+
+```bash
+./katzenauge doctor          # this computer
+./katzenauge doctor --live   # also runs the chosen model once
+```
+
+## Troubleshooting
+
+| Problem | Solution |
+|---|---|
+| "Ollama is not running" | `systemctl status ollama`, or run `ollama serve` in a second terminal |
+| "Ollama was not found" | Install it, or check that `ollama` works in the same terminal |
+| The test says less than 100% fits in graphics memory | Choose a smaller model, or lower "Working memory" in the advanced AI settings |
+| "address already in use" | Start with `KATZENAUGE_PORT=8421 ./katzenauge` |
+| The folder was moved or renamed | Run `./install.sh` again |
+| Something else | Read `~/.local/share/katzenauge/logs/katzenauge.log` |
+
+## Update and remove
+
+To update, replace the files and run `./install.sh` again. The database is upgraded at the next start.
+To remove Katzenauge, delete this folder. Your data is separate, in `~/.local/share/katzenauge`.

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Starts Katzenauge. Also accepts commands, for example: ./katzenauge doctor --live
+here="$(dirname "$(readlink -f "$0")")"
+if [[ ! -x "$here/.venv/bin/katzenauge" ]]; then
+  echo "Katzenauge is not installed yet. Run: $here/install.sh" >&2
+  exit 1
+fi
+exec "$here/.venv/bin/katzenauge" "$@"
