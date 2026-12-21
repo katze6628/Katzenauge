@@ -1,2 +1,167 @@
 # Katzenauge
-Katzenauge is a privacy-first, autonomous OSINT platform powered by local AI. It gathers, analyzes, and connects public intelligence across images, usernames, IP addresses, domains, messages, and digital footprints — transforming scattered information into structured, evidence-based insights. All processing stays local.
+
+**Privacy-first. Locally powered. Intelligence-driven.**
+
+Katzenauge is an autonomous, locally operated OSINT intelligence platform designed to collect, analyze, correlate, and organize information from publicly available and authorized sources.
+
+Powered by local AI, Katzenauge transforms scattered digital information into structured intelligence, helping researchers identify patterns, investigate digital footprints, and understand connections between publicly available data.
+
+All analysis, AI inference, and research data storage are designed to remain under the user's control.
+
+---
+
+## Features
+
+### Image Intelligence
+- EXIF, GPS, IPTC, and XMP metadata extraction
+- OCR and text recognition
+- Object and scene recognition
+- Image analysis and visual pattern detection
+- Metadata and image consistency checks
+
+### Username Intelligence
+- Public username searches
+- Public profile discovery
+- Cross-platform username comparison
+- Publicly available profile information analysis
+- Evidence-based correlation of matching accounts
+
+### Web & Document Intelligence
+- Public website and document analysis
+- Search-engine-based OSINT collection
+- Text extraction and content analysis
+- Source verification and provenance tracking
+- Timeline and keyword extraction
+
+### IP & Network Intelligence
+- IPv4 and IPv6 analysis
+- ASN and network ownership information
+- RDAP and WHOIS lookups
+- DNS record analysis
+- Reverse DNS lookups
+- Approximate IP geolocation
+- Public IP reputation and abuse information
+- Certificate transparency research
+
+### Message & Text Intelligence
+- Text and document analysis
+- Language and writing-pattern analysis
+- Keyword and entity extraction
+- Timeline reconstruction
+- Relationship and topic detection
+
+### Autonomous Research Engine
+- Goal-driven research planning
+- Automatic module selection
+- Multi-source information gathering
+- Cross-referencing and correlation
+- Duplicate detection
+- Contradiction identification
+- Structured intelligence reports
+
+### Intelligence Analysis
+- Relationship mapping
+- Evidence correlation
+- Timeline visualization
+- Confidence assessment
+- Source reliability tracking
+- Clear separation between facts, observations, and hypotheses
+
+---
+
+## Architecture
+
+Katzenauge is designed as a modular platform:
+
+| Component | Purpose |
+|---|---|
+| Frontend | Research interface and visualizations |
+| Backend | API and application logic |
+| AI Engine | Local AI-powered analysis |
+| Research Engine | Autonomous investigation orchestration |
+| OSINT Modules | Specialized intelligence collection |
+| Database | Local research and evidence storage |
+| Reporting Engine | Structured intelligence reports |
+
+### Technology
+
+The planned technology stack includes:
+
+- **Python** — backend and research modules
+- **FastAPI** — API layer
+- **React** — frontend
+- **Ollama** — local AI inference
+- **SQLite** — local data storage
+- **OpenCV** — image processing
+- **ExifTool** — metadata extraction
+
+The architecture is modular, allowing additional intelligence modules to be integrated over time.
+
+---
+
+## Privacy & Security
+
+Privacy is a core design principle of Katzenauge.
+
+- Local AI inference through Ollama
+- Local research data storage
+- No mandatory cloud AI services
+- No automatic uploading of analyzed files
+- Source references and timestamps for collected evidence
+- User-controlled research data
+
+External searches and public-source lookups may still require internet access. Local processing does not mean that external sources are accessed without network requests.
+
+---
+
+## Responsible Use
+
+Katzenauge is intended for legitimate OSINT research, digital investigations, security research, and analysis of publicly available or explicitly authorized information.
+
+The platform is not intended for:
+- Unauthorized access to accounts or systems
+- Credential theft or private data extraction
+- Covert surveillance or stalking
+- Doxxing or harassment
+- Circumventing access controls or privacy protections
+
+Findings are presented with source references and uncertainty indicators. A matching username, IP address, or other data point does not independently establish someone's identity.
+
+---
+
+## Project Status
+
+**Status: In Development**
+
+Katzenauge is being developed as a modular, standalone OSINT platform. Features and integrations will be introduced incrementally.
+
+Planned development phases:
+
+1. Core application architecture
+2. Local AI integration
+3. OSINT module framework
+4. Image and metadata intelligence
+5. Username and web intelligence
+6. IP and network intelligence
+7. Autonomous research engine
+8. Evidence correlation and reporting
+9. Advanced visualizations and extensions
+
+---
+
+## Philosophy
+
+> Intelligence is not about collecting everything.  
+> It is about understanding what the evidence actually tells you.
+
+Katzenauge aims to make OSINT research more structured, transparent, reproducible, and privacy-conscious.
+
+---
+
+## License
+
+License information will be added when the project's licensing model has been finalized.
+
+---
+
+**Katzenauge — See beyond the surface.**
