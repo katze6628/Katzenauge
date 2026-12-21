@@ -1,7 +1,11 @@
 /** Types and calls for the backend. The full contract is at /api/openapi.json. */
 import { QueryClient, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 
 export type Theme = "dark" | "light" | "system";
+
+export interface Limits { max_minutes: number; max_sources: number; max_tasks: number; max_depth: number }
+export type SourceKey = "abuseipdb_key" | "certspotter_key";
 
 export interface Settings {
   appearance: { theme: Theme };
@@ -13,7 +17,9 @@ export interface Settings {
     timeout_seconds: number;
     vision: "auto" | "on" | "off";
   };
-  research: { max_minutes: number; max_sources: number; max_tasks: number; max_depth: number };
+  research: Limits;
+  /** True when a key is saved. The key itself is never sent to the browser. */
+  sources: Record<SourceKey, boolean>;
   privacy: { activity_retention_days: number };
   logging: { level: "DEBUG" | "INFO" | "WARNING" | "ERROR" };
 }
@@ -67,6 +73,83 @@ export interface Check {
 export interface Storage { data_dir: string; database_bytes: number; log_file: string }
 export interface Activity { id: number; at: string; action: string; detail: Record<string, unknown> }
 
+export type Scope = "quick" | "full";
+export interface Target { type: "domain" | "ip"; value: string }
+
+export interface PlannedStep { step: string; title: string; contacts: string; ready: boolean }
+export interface Plan {
+  targets: Target[];
+  problems: { text: string; message: string }[];
+  groups: { target_type: Target["type"]; targets: string[]; follow_up: boolean; steps: PlannedStep[] }[];
+}
+
+export type InvestigationStatus = "running" | "pausing" | "paused" | "completed" | "cancelled";
+
+export interface Summary {
+  id: string;
+  name: string;
+  objective: string;
+  starting_points: Target[];
+  status: InvestigationStatus;
+  note: string | null;
+  created_at: string;
+  finished_at: string | null;
+  evidence_count: number;
+  steps_total: number;
+  steps_ended: number;
+  steps_failed: number;
+}
+
+export interface Task {
+  id: number;
+  step: string;
+  title: string;
+  contacts: string;
+  target: string;
+  depth: number;
+  status: "pending" | "running" | "waiting" | "done" | "failed" | "skipped";
+  attempts: number;
+  message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export type Level = "high" | "medium" | "low";
+export interface Entity { type: string; value: string }
+
+export interface Evidence {
+  id: string;
+  task_id: number;
+  topic: string;
+  statement: string;
+  meaning: string;
+  nature: "observed" | "reported" | "interpretation" | "hypothesis";
+  verification: string;
+  confidence: Level;
+  reliability: Level;
+  source_name: string;
+  source_url: string | null;
+  method: string;
+  excerpt: string;
+  retrieved_at: string;
+  entities: Entity[];
+}
+
+export interface Relation { source: Entity; type: string; target: Entity; evidence: string }
+
+export interface Investigation extends Summary {
+  scope: Scope;
+  limits: Limits;
+  active_seconds: number;
+  tasks: Task[];
+  evidence: Evidence[];
+  relations: Relation[];
+}
+
+export interface RecentEvidence {
+  investigation_id: string; investigation_name: string; id: string; statement: string; retrieved_at: string;
+}
+
 export class ApiError extends Error {}
 
 export async function api<T>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -80,12 +163,17 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
   } catch {
     throw new ApiError("Katzenauge is not answering. Check that it is still running in the terminal.");
   }
+  if (response.status === 204) return undefined as T;
   const data = await response.json().catch(() => null);
   if (!response.ok) {
     throw new ApiError(data?.error?.message ?? `The request failed (${response.status}).`);
   }
   return data as T;
 }
+
+/** Keys are written as text (or null to remove them) but read back as true or false. */
+export type SettingsChange<S extends keyof Settings> =
+  S extends "sources" ? Partial<Record<SourceKey, string | null>> : Partial<Settings[S]>;
 
 export const createQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } });
@@ -103,10 +191,41 @@ export const useStorage = () =>
 export const useActivity = () =>
   useQuery({ queryKey: ["activity"], queryFn: () => api<Activity[]>("/activity?limit=30") });
 
+export const useInvestigations = () =>
+  useQuery({
+    queryKey: ["investigations"],
+    queryFn: () => api<Summary[]>("/investigations"),
+    refetchInterval: (query) =>
+      query.state.data?.some((item) => ["running", "pausing"].includes(item.status)) ? 2_000 : false,
+  });
+export const useRecentEvidence = () =>
+  useQuery({ queryKey: ["recent"], queryFn: () => api<RecentEvidence[]>("/evidence/recent?limit=4") });
+
+/** One investigation, kept up to date by the server while it runs. */
+export function useInvestigation(id: string) {
+  const client = useQueryClient();
+  const query = useQuery({
+    queryKey: ["investigation", id],
+    queryFn: () => api<Investigation>(`/investigations/${id}`),
+  });
+  const live = query.data ? ["running", "pausing"].includes(query.data.status) : false;
+  useEffect(() => {
+    if (!live) return;
+    const stream = new EventSource(`/api/v1/investigations/${id}/events`);
+    stream.onmessage = () => client.invalidateQueries({ queryKey: ["investigation", id] });
+    return () => {
+      stream.close();
+      client.invalidateQueries({ queryKey: ["investigations"] });
+      client.invalidateQueries({ queryKey: ["recent"] });
+    };
+  }, [client, id, live]);
+  return query;
+}
+
 export function useSaveSettings<S extends keyof Settings>(section: S) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (changes: Partial<Settings[S]>) =>
+    mutationFn: (changes: SettingsChange<S>) =>
       api<Settings>(`/settings/${section}`, "PATCH", changes),
     onSuccess: (settings) => {
       client.setQueryData(["settings"], settings);

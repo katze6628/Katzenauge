@@ -3,6 +3,9 @@ import { Shell } from "./components/Shell";
 import { buttonClass, Page } from "./components/ui";
 import { destinations } from "./navigation";
 import { Dashboard } from "./pages/Dashboard";
+import { InvestigationPage } from "./pages/InvestigationPage";
+import { Investigations, TypePage } from "./pages/Investigations";
+import { NewInvestigation } from "./pages/NewInvestigation";
 import { Planned } from "./pages/Planned";
 import { SettingsPage } from "./pages/Settings";
 
@@ -11,6 +14,11 @@ export function App() {
     <Routes>
       <Route element={<Shell />}>
         <Route index element={<Dashboard />} />
+        <Route path="new" element={<NewInvestigation />} />
+        <Route path="investigations" element={<Investigations />} />
+        <Route path="investigations/:id" element={<InvestigationPage />} />
+        <Route path="domains" element={<TypePage key="domain" type="domain" />} />
+        <Route path="network" element={<TypePage key="ip" type="ip" />} />
         <Route path="settings/:section?" element={<SettingsPage />} />
         {destinations.filter((entry) => entry.planned).map((entry) => (
           <Route key={entry.path} path={entry.path} element={<Planned key={entry.path} destination={entry} />} />

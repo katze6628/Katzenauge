@@ -18,7 +18,11 @@ program starts, so they are environment variables:
 | Working memory (context tokens) | 8192 | 2048 to 131072, never more than the model supports |
 | Longest wait | 180 s | 10 to 1800 |
 | Image understanding | Automatic | Automatic, always on, always off |
-| Research limits | 30 min, 60 sources, 80 steps, depth 3 | Saved now, enforced from stage 2 |
+| Research limits | 30 min, 60 sources, 80 steps, depth 3 | Copied into each new investigation |
+| Outside services | none | Optional keys for AbuseIPDB and Cert Spotter |
 | Keep activity for | 90 days | 1 to 3650 |
+
+Keys are stored unencrypted in the database, which only your user account can read. They are never
+sent to the browser or written to logs and exports.
 
 Models that Ollama marks as running on its cloud are always blocked.

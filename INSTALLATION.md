@@ -34,7 +34,7 @@ It does not use sudo.
 
 ```bash
 ./katzenauge doctor          # this computer
-./katzenauge doctor --live   # also runs the chosen model once
+./katzenauge doctor --live   # also tests the chosen model and every public source
 ```
 
 ## Troubleshooting
@@ -46,6 +46,8 @@ It does not use sudo.
 | The test says less than 100% fits in graphics memory | Choose a smaller model, or lower "Working memory" in the advanced AI settings |
 | "address already in use" | Start with `KATZENAUGE_PORT=8421 ./katzenauge` |
 | The folder was moved or renamed | Run `./install.sh` again |
+| A step says a source "is asking for a pause" | Wait, then press "Repeat failed steps". For Cert Spotter, a key allows more searches |
+| Every step fails | Check the internet connection. Katzenauge connects directly and does not use a proxy |
 | Something else | Read `~/.local/share/katzenauge/logs/katzenauge.log` |
 
 ## Update and remove

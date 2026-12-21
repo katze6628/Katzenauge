@@ -1,0 +1,114 @@
+"""Tables for investigations and what they find."""
+
+from datetime import datetime
+
+from sqlalchemy import JSON, Column, DateTime, Float, ForeignKey, String, Table, Text
+from sqlalchemy import UniqueConstraint as Unique
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+
+from .db import Base, utcnow
+
+CASCADE = "all, delete-orphan"
+
+
+class Investigation(Base):
+    __tablename__ = "investigations"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    name: Mapped[str] = mapped_column(String(120))
+    objective: Mapped[str] = mapped_column(Text)
+    starting_points: Mapped[list[dict[str, str]]] = mapped_column(JSON)
+    scope: Mapped[str] = mapped_column(String(20))
+    skipped_steps: Mapped[list[str]] = mapped_column(JSON)
+    limits: Mapped[dict[str, int]] = mapped_column(JSON)
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    note: Mapped[str | None] = mapped_column(Text)
+    active_seconds: Mapped[float] = mapped_column(Float, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+    tasks: Mapped[list["Task"]] = relationship(cascade=CASCADE, order_by="Task.id")
+    evidence: Mapped[list["Evidence"]] = relationship(cascade=CASCADE, order_by="Evidence.number")
+    entities: Mapped[list["Entity"]] = relationship(cascade=CASCADE, order_by="Entity.id")
+    relations: Mapped[list["Relation"]] = relationship(cascade=CASCADE, order_by="Relation.id")
+
+
+def _owner() -> Mapped[str]:
+    return mapped_column(ForeignKey("investigations.id", ondelete="CASCADE"), index=True)
+
+
+class Task(Base):
+    """One step of the plan. The saved status is also the checkpoint for resuming."""
+
+    __tablename__ = "tasks"
+    __table_args__ = (Unique("investigation_id", "step", "target"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    step: Mapped[str] = mapped_column(String(40))
+    target_type: Mapped[str] = mapped_column(String(20))
+    target: Mapped[str] = mapped_column(String(255))
+    depth: Mapped[int]
+    status: Mapped[str] = mapped_column(String(20))
+    attempts: Mapped[int] = mapped_column(default=0)
+    message: Mapped[str | None] = mapped_column(Text)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime)
+
+
+evidence_entities = Table(
+    "evidence_entities",
+    Base.metadata,
+    Column("evidence_id", ForeignKey("evidence.id", ondelete="CASCADE"), primary_key=True),
+    Column("entity_id", ForeignKey("entities.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class Evidence(Base):
+    __tablename__ = "evidence"
+    __table_args__ = (Unique("investigation_id", "number"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    task_id: Mapped[int] = mapped_column(ForeignKey("tasks.id", ondelete="CASCADE"))
+    number: Mapped[int]
+    topic: Mapped[str] = mapped_column(String(40))
+    statement: Mapped[str] = mapped_column(Text)
+    meaning: Mapped[str] = mapped_column(Text)
+    nature: Mapped[str] = mapped_column(String(20))
+    verification: Mapped[str] = mapped_column(String(20))
+    confidence: Mapped[str] = mapped_column(String(10))
+    reliability: Mapped[str] = mapped_column(String(10))
+    source_name: Mapped[str] = mapped_column(String(120))
+    source_url: Mapped[str | None] = mapped_column(Text)
+    method: Mapped[str] = mapped_column(String(120))
+    excerpt: Mapped[str] = mapped_column(Text)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, index=True)
+
+    entities: Mapped[list["Entity"]] = relationship(secondary=evidence_entities)
+
+
+class Entity(Base):
+    """A thing that evidence talks about, such as a domain or an organization."""
+
+    __tablename__ = "entities"
+    __table_args__ = (Unique("investigation_id", "type", "value"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    type: Mapped[str] = mapped_column(String(20))
+    value: Mapped[str] = mapped_column(String(255))
+
+
+class Relation(Base):
+    """A direct connection between two entities. It cannot exist without evidence."""
+
+    __tablename__ = "relations"
+    __table_args__ = (Unique("evidence_id", "source_id", "target_id", "type"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    investigation_id: Mapped[str] = _owner()
+    evidence_id: Mapped[int] = mapped_column(ForeignKey("evidence.id", ondelete="CASCADE"))
+    source_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
+    target_id: Mapped[int] = mapped_column(ForeignKey("entities.id", ondelete="CASCADE"))
+    type: Mapped[str] = mapped_column(String(40))

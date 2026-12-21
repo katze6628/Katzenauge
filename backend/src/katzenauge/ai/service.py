@@ -130,9 +130,7 @@ class AIService:
                 "The chosen model is not local",
                 f"{settings.model} runs on a remote server. Choose a model on this computer.",
             )
-        vision = settings.vision == "on" or (
-            settings.vision == "auto" and "vision" in active.capabilities
-        )
+        vision = settings.vision == "on" or (settings.vision == "auto" and "vision" in active.capabilities)
         return result(
             "ready",
             "Local AI is ready",

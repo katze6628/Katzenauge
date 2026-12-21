@@ -44,9 +44,7 @@ class OllamaProvider:
     async def close(self) -> None:
         await self._client.aclose()
 
-    async def _call(
-        self, method: str, path: str, *, json: Any = None, seconds: float = 5
-    ) -> dict[str, Any]:
+    async def _call(self, method: str, path: str, *, json: Any = None, seconds: float = 5) -> dict[str, Any]:
         try:
             response = await self._client.request(method, path, json=json, timeout=seconds)
         except httpx.ConnectError as exc:

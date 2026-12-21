@@ -1,9 +1,9 @@
 """HTTP endpoints under /api/v1."""
 
 from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ValidationError
 
 from .. import __version__
@@ -12,17 +12,10 @@ from ..ai.service import AIStatus, AITestResult
 from ..catalog import MODULES, ModuleInfo
 from ..diagnostics import Check, run_checks
 from ..logs import LOGGER
-from ..services import Services
-from ..settings_store import AISettings, AppSettings, LoggingSettings, PrivacySettings
+from ..settings_store import AISettings, LoggingSettings, PrivacySettings, PublicSettings
+from .dependencies import Svc
 
 router = APIRouter(prefix="/api/v1")
-
-
-def services(request: Request) -> Services:
-    return cast(Services, request.app.state.services)
-
-
-Svc = Annotated[Services, Depends(services)]
 
 
 class Health(BaseModel):
@@ -54,25 +47,23 @@ async def modules() -> list[ModuleInfo]:
 
 
 @router.get("/settings", summary="All settings")
-async def get_settings(svc: Svc) -> AppSettings:
-    return await svc.settings.load()
+async def get_settings(svc: Svc) -> PublicSettings:
+    return PublicSettings.of(await svc.settings.load())
 
 
 @router.patch("/settings/{section}", summary="Change part of one settings section")
 async def patch_settings(
-    section: Literal["appearance", "ai", "research", "privacy", "logging"],
+    section: Literal["appearance", "ai", "research", "sources", "privacy", "logging"],
     changes: dict[str, Any],
     svc: Svc,
-) -> AppSettings:
+) -> PublicSettings:
     try:
         value = await svc.settings.merged(section, changes)
     except ValidationError as exc:
         first = exc.errors()[0]
         field = ".".join(map(str, first["loc"]))
         message = first["msg"].removeprefix("Value error, ")
-        raise HTTPException(
-            422, {"code": "invalid_setting", "field": field, "message": message}
-        ) from exc
+        raise HTTPException(422, {"code": "invalid_setting", "field": field, "message": message}) from exc
     if isinstance(value, AISettings):
         try:
             svc.ai.check_address(value.base_url)
@@ -86,7 +77,7 @@ async def patch_settings(
     if isinstance(value, PrivacySettings):
         await svc.audit.prune(value.activity_retention_days)
     await svc.audit.record("settings.changed", section=section, fields=sorted(changes))
-    return await svc.settings.load()
+    return PublicSettings.of(await svc.settings.load())
 
 
 @router.get("/ai/status", summary="State of the local AI and its models")
@@ -118,9 +109,7 @@ async def storage(svc: Svc) -> Storage:
 
 
 @router.get("/activity", summary="Recent entries of the activity record")
-async def activity(
-    svc: Svc, limit: Annotated[int, Query(ge=1, le=200)] = 50
-) -> list[ActivityEntry]:
+async def activity(svc: Svc, limit: Annotated[int, Query(ge=1, le=200)] = 50) -> list[ActivityEntry]:
     return [
         ActivityEntry(id=r.id, at=r.at.replace(tzinfo=UTC), action=r.action, detail=r.detail)
         for r in await svc.audit.recent(limit)

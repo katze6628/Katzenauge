@@ -10,15 +10,28 @@
   System proxies are bypassed, and models that run on Ollama's cloud are blocked.
 - System tools are started with fixed arguments and never through a shell.
 - The activity record stores which settings changed, not their values. It does store model names.
+- Outside services are contacted over https through one guarded client (WHOIS, which has no encryption,
+  is used only where a registry offers nothing else). It refuses names that lead into private networks,
+  connects to the exact address it checked, checks every redirect, and limits size, time and rate.
+- Service keys never follow a redirect to another service and are never shown again.
+- Collected text is displayed as plain text only.
+- Names, addresses and emails of private people in registration records are discarded, not stored.
+- Deleted investigations are overwritten in the database file.
 - Installed packages are pinned and checked by hash.
 
 There is no login: anyone using your user account on this computer can open Katzenauge.
 Data is not encrypted by Katzenauge. Use disk encryption for that.
 
+## What outside services learn
+
+The plan names every service before it is asked. It learns the domain or IP address and your internet
+address, but not your objective or results. DNS lookups go to the DNS server your computer uses, and
+from there to the servers of the domain, so its operator could notice the lookup.
+
 ## Arriving with the features that need it
 
-SSRF protection, source rate limits, robots.txt checks, isolated file parsing, and treating collected
-content as untrusted all arrive together with the first code that fetches or opens such content.
+Checks of robots.txt, isolated file parsing, and protection of the AI against instructions hidden in
+collected content arrive together with the first code that needs them.
 
 ## Limits that will stay
 

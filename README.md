@@ -5,14 +5,15 @@
 Katzenauge is a local, privacy-first platform for researching public information. It runs in your
 browser, and the AI that analyses the findings runs on your own computer through Ollama.
 
-## Status: stage 1 of 7
+## Status: stage 2 of 7
 
-Investigations do **not** work yet. This table is updated with every stage.
+Domains and IP addresses can be investigated. The AI does **not** take part yet: steps follow fixed
+rules until stage 3. This table is updated with every stage.
 
 | Stage | Contents | State |
 |---|---|---|
 | 1. Foundation | Interface, settings, local AI connection, system check, database | Working |
-| 2. First investigation | Domains, IP addresses, wizard, live progress, evidence, JSON export | Planned |
+| 2. First investigation | Domains, IP addresses, wizard, live progress, evidence, JSON export | Working |
 | 3. AI research | Planning, cross-checking, contradictions, PDF reports | Planned |
 | 4. Files | Documents and images | Planned |
 | 5. Web and usernames | Search, page extraction, public profile checks | Planned |
@@ -27,7 +28,7 @@ sudo apt install python3-venv libimage-exiftool-perl tesseract-ocr tesseract-ocr
 ./katzenauge
 ```
 
-Your browser opens http://127.0.0.1:8420. Choose a model under Settings, Local AI.
+Your browser opens http://127.0.0.1:8420. Press **Start new investigation** and enter a domain.
 
 ## Documentation
 

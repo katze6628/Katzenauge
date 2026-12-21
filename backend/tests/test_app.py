@@ -14,6 +14,7 @@ from katzenauge.catalog import MODULES
 from katzenauge.config import Config
 from katzenauge.db import Base, migrate
 from katzenauge.diagnostics import graphics_check
+from katzenauge.modules.registry import STEPS
 
 API = "/api/v1"
 
@@ -25,9 +26,9 @@ def choose(client, model):
 # --- settings ---------------------------------------------------------------
 
 
-def test_settings_survive_a_restart(config, client):
+def test_settings_survive_a_restart(config, client, build):
     assert client.patch(f"{API}/settings/research", json={"max_sources": 12}).status_code == 200
-    with TestClient(create_app(config), base_url="http://127.0.0.1") as again:
+    with TestClient(create_app(config, build), base_url="http://127.0.0.1") as again:
         research = again.get(f"{API}/settings").json()["research"]
     assert research["max_sources"] == 12
     assert research["max_minutes"] == 30
@@ -63,8 +64,7 @@ def test_activity_records_field_names_but_not_values(client):
 def test_old_activity_is_removed(config, client):
     with sqlite3.connect(config.database_path) as raw:
         raw.execute(
-            "insert into audit_events(at, action, detail) "
-            "values ('2001-01-01 00:00:00.000000', 'old', '{}')"
+            "insert into audit_events(at, action, detail) values ('2001-01-01 00:00:00.000000', 'old', '{}')"
         )
     client.patch(f"{API}/settings/privacy", json={"activity_retention_days": 30})
     assert "old" not in [e["action"] for e in client.get(f"{API}/activity").json()]
@@ -220,6 +220,19 @@ def test_amd_card_is_recognised(tmp_path):
     assert "24 GB" in result.message
 
 
-def test_no_module_claims_to_work_yet(client):
-    # Change this in the same commit that makes a module work.
-    assert [m.id for m in MODULES if m.available] == []
+def test_available_modules_are_exactly_those_with_steps():
+    assert {m.id for m in MODULES if m.available} == {s.module for s in STEPS.values()}
+
+
+def test_saved_keys_are_never_returned(client):
+    client.patch(f"{API}/settings/sources", json={"abuseipdb_key": "secret-key-123"})
+    text = client.get(f"{API}/settings").text + client.get(f"{API}/activity").text
+    assert "secret-key-123" not in text
+    assert client.get(f"{API}/settings").json()["sources"]["abuseipdb_key"] is True
+    client.patch(f"{API}/settings/sources", json={"abuseipdb_key": None})
+    assert client.get(f"{API}/settings").json()["sources"]["abuseipdb_key"] is False
+
+
+def test_a_key_cannot_smuggle_in_headers(client):
+    r = client.patch(f"{API}/settings/sources", json={"abuseipdb_key": "abcdefghij\r\nX: 1"})
+    assert r.status_code == 422

@@ -1,6 +1,7 @@
 from alembic import context
 from sqlalchemy import create_engine
 
+from katzenauge import models  # noqa: F401  (registers the tables)
 from katzenauge.db import Base
 
 engine = create_engine(context.config.attributes["database_url"])

@@ -22,6 +22,7 @@ beforeEach(() => {
       appearance: { theme: "dark" },
       ai: { base_url: "http://127.0.0.1:11434", model: null, temperature: 0.2, context_tokens: 8192, timeout_seconds: 180, vision: "auto" },
       research: { max_minutes: 30, max_sources: 60, max_tasks: 80, max_depth: 3 },
+      sources: { abuseipdb_key: false, certspotter_key: false },
       privacy: { activity_retention_days: 90 }, logging: { level: "INFO" },
     },
     "/ai/status": {
@@ -29,16 +30,17 @@ beforeEach(() => {
       active_model: null, vision: false,
       models: [model("small:8b"), model("far:cloud", { runs_locally: false })],
     },
-    "/modules": [], "/diagnostics": [], "/activity?limit=30": [],
+    "/modules": [], "/investigations": [], "/evidence/recent?limit=4": [], "/diagnostics": [], "/activity?limit=30": [],
     "/storage": { data_dir: "/x", database_bytes: 1, log_file: "/x/log" },
   };
+  vi.stubGlobal("EventSource", class { close() {} });
   window.scrollTo = vi.fn() as never;
   window.matchMedia = vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })) as never;
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const path = url.replace("/api/v1", "");
     const method = init.method ?? "GET";
     if (method !== "GET") sent.push({ url: path, method, body: init.body && JSON.parse(String(init.body)) });
-    const reply = method === "PATCH" ? (replies.patch ?? replies["/settings"]) : replies[path];
+    const reply = method === "PATCH" ? (replies.patch ?? replies["/settings"]) : replies[`${method} ${path}`] ?? replies[path];
     const failed = reply !== null && typeof reply === "object" && "error" in reply;
     return new Response(JSON.stringify(reply ?? null), { status: failed ? 422 : 200 });
   });
@@ -93,4 +95,71 @@ test("a refused change shows the reason", async () => {
   open("/settings/ai");
   await userEvent.click(await screen.findByRole("radio", { name: /small:8b/ }));
   expect((await screen.findByRole("alert")).textContent).toContain("This model is blocked.");
+});
+
+const plan = {
+  targets: [{ type: "domain", value: "example.com" }], problems: [],
+  groups: [
+    { target_type: "domain", targets: ["example.com"], follow_up: false, steps: [
+      { step: "domain.dns", title: "Read DNS", contacts: "your DNS server", ready: true },
+      { step: "domain.certificates", title: "Search certificates", contacts: "Cert Spotter", ready: true }] },
+    { target_type: "ip", targets: [], follow_up: true, steps: [
+      { step: "ip.reputation", title: "Check reports", contacts: "AbuseIPDB", ready: false }] },
+  ],
+};
+const investigation = {
+  id: "abc", name: "My case", objective: "", starting_points: [{ type: "domain", value: "example.com" }],
+  status: "completed", note: null, created_at: "2026-12-21T10:00:00Z", finished_at: null, evidence_count: 1,
+  steps_total: 2, steps_ended: 2, steps_failed: 1, scope: "full", limits: {}, active_seconds: 1, relations: [],
+  tasks: [
+    { id: 1, step: "domain.dns", title: "Read DNS", contacts: "", target: "example.com", depth: 1, status: "done", attempts: 1, message: null },
+    { id: 2, step: "domain.certificates", title: "Search certificates", contacts: "", target: "example.com", depth: 1, status: "failed", attempts: 3, message: "It has a temporary problem." }],
+  evidence: [{ id: "E-001", task_id: 1, topic: "dns", statement: "It leads somewhere.", meaning: "Explained.", nature: "observed",
+    verification: "single_source", confidence: "high", reliability: "high", source_name: "DNS", source_url: "javascript:alert(1)",
+    method: "DNS query", excerpt: "<b>raw</b>", retrieved_at: "2026-12-21T10:00:00Z", entities: [] }],
+};
+
+test("the wizard shows the plan first and sends only the chosen steps", async () => {
+  replies["POST /plan"] = plan;
+  replies["POST /investigations"] = investigation;
+  replies["/investigations/abc"] = investigation;
+  open("/new");
+  await userEvent.type(screen.getByLabelText(/Where should the search start/), "example.com");
+  await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
+  await screen.findByRole("heading", { name: "Review the plan" });
+  expect(sent.map((entry) => entry.url)).toEqual(["/plan"]);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: /Check reports/ }).disabled).toBe(true);
+  await userEvent.click(screen.getByRole("checkbox", { name: /Search certificates/ }));
+  await userEvent.click(screen.getByRole("button", { name: "Start investigation" }));
+  await screen.findByRole("heading", { level: 1, name: "My case" });
+  expect(sent[1]?.body).toMatchObject({ starting_points: ["example.com"], skipped_steps: ["domain.certificates"] });
+});
+
+test("unusable input is explained and the plan stays closed", async () => {
+  replies["POST /plan"] = { targets: [], groups: [], problems: [{ text: "10.0.0.1", message: "Private address." }] };
+  open("/new");
+  await userEvent.type(screen.getByLabelText(/Where should the search start/), "10.0.0.1");
+  await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Private address.");
+});
+
+test("findings show their evidence as plain text and never link to unsafe addresses", async () => {
+  replies["/investigations/abc"] = investigation;
+  open("/investigations/abc");
+  await userEvent.click(await screen.findByRole("button", { name: /Show evidence/ }));
+  expect(screen.getByText("<b>raw</b>")).toBeTruthy();
+  expect(document.querySelector('a[href^="javascript"]')).toBeNull();
+  expect(screen.getByText("It has a temporary problem.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Repeat failed steps" })).toBeTruthy();
+});
+
+test("deleting asks first", async () => {
+  replies["/investigations/abc"] = investigation;
+  replies["DELETE /investigations/abc"] = null;
+  open("/investigations/abc");
+  await userEvent.click(await screen.findByRole("button", { name: "Delete" }));
+  expect(sent).toEqual([]);
+  await userEvent.click(await screen.findByRole("button", { name: "Delete permanently" }));
+  expect(await screen.findByRole("heading", { level: 1, name: "Investigations" })).toBeTruthy();
+  expect(sent[0]?.method).toBe("DELETE");
 });

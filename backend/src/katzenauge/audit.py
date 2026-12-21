@@ -13,7 +13,7 @@ class AuditLog:
         self._db = db
 
     async def record(self, action: str, **detail: Any) -> None:
-        async with self._db.session.begin() as session:
+        async with self._db.write() as session:
             session.add(AuditRow(action=action, detail=detail))
 
     async def recent(self, limit: int) -> list[AuditRow]:
@@ -22,6 +22,6 @@ class AuditLog:
             return list((await session.scalars(query)).all())
 
     async def prune(self, days: int) -> None:
-        async with self._db.session.begin() as session:
+        async with self._db.write() as session:
             cutoff = utcnow() - timedelta(days=days)
             await session.execute(delete(AuditRow).where(AuditRow.at < cutoff))

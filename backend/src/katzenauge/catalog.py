@@ -21,24 +21,26 @@ MODULES = [
         id="domains",
         name="Domains",
         stage=2,
+        available=True,
         summary="Who runs a website address, and what is connected to it.",
         capabilities=[
             "Registration records",
             "Name servers and mail servers",
             "Subdomains from public certificates",
-            "Hosting provider",
+            "Hosting provider and approximate region",
         ],
     ),
     ModuleInfo(
         id="network",
         name="IP addresses",
         stage=2,
+        available=True,
         summary="Which provider an internet address belongs to, and its reputation.",
         capabilities=[
             "Network owner and provider",
             "Approximate region, never a home address",
             "Reverse lookup",
-            "Public abuse reports",
+            "Reports of misuse (needs a free key)",
         ],
     ),
     ModuleInfo(

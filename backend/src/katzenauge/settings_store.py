@@ -37,12 +37,26 @@ class AISettings(Section):
 
 
 class ResearchSettings(Section):
-    """Hard limits for investigations. The research engine (stage 2) enforces them."""
+    """Default limits. Each investigation stores its own copy when it starts."""
 
     max_minutes: int = Field(default=30, ge=1, le=720)
     max_sources: int = Field(default=60, ge=1, le=1000)
     max_tasks: int = Field(default=80, ge=1, le=1000)
     max_depth: int = Field(default=3, ge=1, le=10)
+
+
+class SourceSettings(Section):
+    """Keys for outside services. The API never returns them (see ``PublicSettings``)."""
+
+    abuseipdb_key: str | None = Field(default=None, min_length=10, max_length=200)
+    certspotter_key: str | None = Field(default=None, min_length=10, max_length=200)
+
+    @field_validator("*")
+    @classmethod
+    def _header_safe(cls, value: str | None) -> str | None:
+        if value is not None and not (value.isascii() and value.isprintable() and " " not in value):
+            raise ValueError("This does not look like a key")
+        return value
 
 
 class PrivacySettings(Section):
@@ -57,14 +71,38 @@ class AppSettings(BaseModel):
     appearance: AppearanceSettings = Field(default_factory=AppearanceSettings)
     ai: AISettings = Field(default_factory=AISettings)
     research: ResearchSettings = Field(default_factory=ResearchSettings)
+    sources: SourceSettings = Field(default_factory=SourceSettings)
     privacy: PrivacySettings = Field(default_factory=PrivacySettings)
     logging: LoggingSettings = Field(default_factory=LoggingSettings)
+
+
+class ConfiguredSources(BaseModel):
+    abuseipdb_key: bool
+    certspotter_key: bool
+
+
+class PublicSettings(BaseModel):
+    """Settings as the interface sees them: keys are reduced to "is one saved?"."""
+
+    appearance: AppearanceSettings
+    ai: AISettings
+    research: ResearchSettings
+    sources: ConfiguredSources
+    privacy: PrivacySettings
+    logging: LoggingSettings
+
+    @classmethod
+    def of(cls, settings: AppSettings) -> "PublicSettings":
+        values = settings.model_dump()
+        values["sources"] = {name: bool(key) for name, key in values["sources"].items()}
+        return cls.model_validate(values)
 
 
 SECTIONS: dict[str, type[Section]] = {
     "appearance": AppearanceSettings,
     "ai": AISettings,
     "research": ResearchSettings,
+    "sources": SourceSettings,
     "privacy": PrivacySettings,
     "logging": LoggingSettings,
 }
@@ -89,5 +127,5 @@ class SettingsStore:
         return SECTIONS[section].model_validate({**current, **changes})
 
     async def save(self, section: str, value: Section) -> None:
-        async with self._db.session.begin() as session:
+        async with self._db.write() as session:
             await session.merge(SettingRow(section=section, value=value.model_dump()))

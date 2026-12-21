@@ -1,7 +1,7 @@
 """Builds the web application."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -13,8 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, logs
-from .ai.service import AIService
-from .api.routes import router
+from .api import investigations, routes
 from .config import Config
 from .db import migrate
 from .logs import LOGGER
@@ -24,7 +23,9 @@ from .services import Services
 WEB = Path(__file__).parent / "web"
 
 
-def create_app(config: Config | None = None, ai: AIService | None = None) -> FastAPI:
+def create_app(
+    config: Config | None = None, build: Callable[[Config], Services] = Services.create
+) -> FastAPI:
     config = config or Config()
 
     @asynccontextmanager
@@ -32,7 +33,8 @@ def create_app(config: Config | None = None, ai: AIService | None = None) -> Fas
         config.prepare_directories()
         logs.configure(config.log_path)
         await asyncio.to_thread(migrate, config.database_path)
-        services = Services.create(config, ai)
+        services = build(config)
+        await services.engine.recover()
         settings = await services.settings.load()
         LOGGER.setLevel(settings.logging.level)
         await services.audit.prune(settings.privacy.activity_retention_days)
@@ -78,7 +80,8 @@ def create_app(config: Config | None = None, ai: AIService | None = None) -> Fas
             },
         )
 
-    app.include_router(router)
+    app.include_router(routes.router)
+    app.include_router(investigations.router)
     if (WEB / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 

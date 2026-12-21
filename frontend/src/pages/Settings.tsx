@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { NavLink, Navigate, useParams } from "react-router";
 import {
   api, useActivity, useAIStatus, useChecks, useSaveSettings, useSettings, useStorage,
-  type Activity, type AITest, type Settings as AllSettings, type Theme,
+  type Activity, type AITest, type Settings as AllSettings, type SettingsChange, type SourceKey, type Theme,
 } from "../api";
 import {
   Advanced, Button, Field, gigabytes, inputClass, Loading, Page, Problem, StatusIcon,
@@ -13,6 +13,7 @@ const sections = [
   { id: "appearance", label: "Appearance" },
   { id: "ai", label: "Local AI" },
   { id: "limits", label: "Research limits" },
+  { id: "sources", label: "Outside services" },
   { id: "privacy", label: "Privacy and storage" },
   { id: "system", label: "System check" },
 ];
@@ -37,7 +38,7 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="mt-4 hidden px-3 text-sm text-soft md:block">
-            Search services and export options will appear here with the features that use them.
+            Web search and report options will appear here with the features that use them.
           </p>
         </nav>
         <div className="min-w-0">
@@ -46,6 +47,7 @@ export function SettingsPage() {
           {settings.data && section === "appearance" && <Appearance settings={settings.data} />}
           {settings.data && section === "ai" && <LocalAI settings={settings.data} />}
           {settings.data && section === "limits" && <Limits settings={settings.data} />}
+          {settings.data && section === "sources" && <Sources settings={settings.data} />}
           {settings.data && section === "privacy" && <Privacy settings={settings.data} />}
           {settings.data && section === "system" && <System settings={settings.data} />}
         </div>
@@ -98,7 +100,7 @@ function NumberForm<S extends "ai" | "research" | "privacy">({
   const submit = (event: FormEvent) => {
     event.preventDefault();
     const changes = Object.fromEntries(changed.map(([key, value]) => [key, Number(value)]));
-    save.mutate(changes as Partial<AllSettings[S]>, { onSuccess: () => setDraft({}) });
+    save.mutate(changes as SettingsChange<S>, { onSuccess: () => setDraft({}) });
   };
   return (
     <form onSubmit={submit}>
@@ -225,23 +227,67 @@ function LocalAI({ settings }: { settings: AllSettings }) {
 const Limits = ({ settings }: { settings: AllSettings }) => (
   <>
     <Heading title="Research limits">
-      An investigation will stop when it reaches any of these. They are saved now and take effect when
-      investigations arrive in stage 2.
+      An investigation stops when it reaches any of these. Changes apply to new investigations.
     </Heading>
     <NumberForm section="research" values={settings.research} fields={[
       { key: "max_minutes", label: "Time", help: "Minutes per investigation.", min: 1, max: 720 },
       { key: "max_sources", label: "Sources", help: "Public sources to consult.", min: 1, max: 1000 },
-      { key: "max_tasks", label: "Steps", help: "Individual lookups and analyses.", min: 1, max: 1000 },
-      { key: "max_depth", label: "Depth", help: "How many times a finding may lead to another search.", min: 1, max: 10 },
+      { key: "max_tasks", label: "Steps", help: "Individual lookups. No further ones are added beyond this number.", min: 1, max: 1000 },
+      { key: "max_depth", label: "Depth", help: "1 examines only your starting points. 2 also examines what they lead to.", min: 1, max: 10 },
     ]} />
   </>
 );
+
+function Sources({ settings }: { settings: AllSettings }) {
+  return (
+    <>
+      <Heading title="Outside services">
+        Most lookups need no key. These services accept one. Keys are stored on this computer and sent
+        only to the service they belong to.
+      </Heading>
+      <div className="divide-y divide-line border-y border-line">
+        <KeyForm name="abuseipdb_key" label="AbuseIPDB" saved={settings.sources.abuseipdb_key}
+          help="Shows whether an IP address was reported for misuse. Needs a key from abuseipdb.com, which offers free accounts." />
+        <KeyForm name="certspotter_key" label="Cert Spotter" saved={settings.sources.certspotter_key}
+          help="Finds subdomains in public certificates. Works without a key for occasional personal use. A key from sslmate.com allows more searches." />
+      </div>
+    </>
+  );
+}
+
+function KeyForm({ name, label, help, saved }: { name: SourceKey; label: string; help: string; saved: boolean }) {
+  const save = useSaveSettings("sources");
+  const [value, setValue] = useState("");
+  const change = (key: string | null) => save.mutate({ [name]: key }, { onSuccess: () => setValue("") });
+  return (
+    <form className="py-5" onSubmit={(event) => { event.preventDefault(); change(value.trim()); }}>
+      <label htmlFor={name} className="font-semibold">{label}</label>
+      <p id={`${name}-help`} className="max-w-[62ch] text-soft">{help}</p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <input id={name} type="password" autoComplete="off" spellCheck={false} value={value}
+          aria-describedby={`${name}-help`} placeholder={saved ? "A key is saved" : "Paste your key"}
+          onChange={(event) => setValue(event.target.value)} className={`${inputClass} max-w-sm`} />
+        <Button type="submit" disabled={!value.trim() || save.isPending}>{saved ? "Replace key" : "Save key"}</Button>
+        {saved && <Button onClick={() => change(null)} disabled={save.isPending}>Remove key</Button>}
+      </div>
+      <Problem error={save.error} />
+    </form>
+  );
+}
 
 function describe(entry: Activity): string {
   const { section, fields, model, ok, version } = entry.detail as {
     section?: string; fields?: string[]; model?: string; ok?: boolean; version?: string;
   };
   if (entry.action === "app.started") return `Katzenauge ${version} started`;
+  const actions: Record<string, string> = {
+    "investigation.created": "Started an investigation",
+    "investigation.completed": "Finished an investigation",
+    "investigation.cancelled": "Cancelled an investigation",
+    "investigation.deleted": "Deleted an investigation",
+    "investigation.exported": "Exported an investigation",
+  };
+  if (actions[entry.action]) return actions[entry.action]!;
   if (entry.action === "ai.tested") return `Tested ${model ?? "the AI"}: ${ok ? "passed" : "failed"}`;
   if (entry.action === "settings.changed")
     return `Changed ${section === "ai" ? "AI" : section} settings: ${(fields ?? []).join(", ").replaceAll("_", " ")}`;
