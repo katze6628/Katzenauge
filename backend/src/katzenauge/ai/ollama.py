@@ -1,6 +1,7 @@
 """Ollama adapter."""
 
 import asyncio
+import base64
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlsplit
@@ -113,6 +114,7 @@ class OllamaProvider:
         context_tokens: int,
         timeout_seconds: float,
         max_tokens: int = 1024,
+        image: bytes | None = None,
     ) -> ChatResult:
         info = next((m for m in await self.models() if m.name == model), None)
         if info is None:
@@ -130,6 +132,8 @@ class OllamaProvider:
                 "num_predict": max_tokens,
             },
         }
+        if image is not None:
+            payload["messages"][-1]["images"] = [base64.b64encode(image).decode()]
         if info.thinks:
             # Long hidden reasoning would use up the answer limit. Models that cannot switch it
             # off use their lowest level.

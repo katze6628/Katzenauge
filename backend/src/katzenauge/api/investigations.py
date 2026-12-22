@@ -8,13 +8,13 @@ from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from .. import __version__
 from ..ai.base import AIError
-from ..models import Evidence, Investigation, Relation, Task
+from ..models import Evidence, Investigation, Relation, StoredFile, Task
 from ..modules.base import Step
 from ..modules.registry import STEPS
 from ..report.build import build_report
@@ -22,7 +22,7 @@ from ..report.pdf import PdfUnavailable, create_pdf
 from ..research.analyst import Advice, Analyst
 from ..research.engine import NotPossible
 from ..research.internal import INTERNAL, InternalStep
-from ..research.plan import Plan, Scope, make_plan, read_targets
+from ..research.plan import Plan, Scope, make_plan
 from ..research.schemas import (
     ConclusionOut,
     Detail,
@@ -39,12 +39,20 @@ from .dependencies import Svc
 
 router = APIRouter(prefix="/api/v1", tags=["investigations"])
 
-StartingPoints = Annotated[list[Annotated[str, Field(max_length=2000)]], Field(min_length=1, max_length=20)]
+StartingPoints = Annotated[list[Annotated[str, Field(max_length=2000)]], Field(max_length=20)]
 
 
 class PlanRequest(BaseModel):
-    starting_points: StartingPoints
+    starting_points: StartingPoints = []
+    #: Ids of uploaded files.
+    files: list[Annotated[str, Field(pattern=r"^[0-9a-f]{32}$")]] = Field(default=[], max_length=20)
     scope: Scope = "full"
+
+    @model_validator(mode="after")
+    def _something(self) -> "PlanRequest":
+        if not any(p.strip() for p in self.starting_points) and not self.files:
+            raise ValueError("Enter a starting point or add a file.")
+        return self
 
 
 class AdviceRequest(PlanRequest):
@@ -95,6 +103,7 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
             selectinload(Investigation.relations),
             selectinload(Investigation.links),
             selectinload(Investigation.conclusions),
+            selectinload(Investigation.files),
         )
     )
     async with svc.db.read() as session:
@@ -103,6 +112,7 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
         raise _not_found()
     entities = {e.id: EntityOut.model_validate(e) for e in item.entities}
     numbers = {e.id: evidence_id(e.number) for e in item.evidence}
+    labels = {f.id: f.name for f in item.files}
 
     def relation(row: Relation) -> RelationOut:
         return RelationOut(
@@ -119,7 +129,12 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
         steps_ended=sum(t.status in {"done", "failed", "skipped"} for t in item.tasks),
         steps_failed=sum(t.status == "failed" for t in item.tasks),
         tasks=[
-            TaskOut(**_columns(t), title=_step(t.step).title, contacts=_step(t.step).contacts)
+            TaskOut(
+                label=labels.get(t.target, t.target),
+                **_columns(t),
+                title=_step(t.step).title,
+                contacts=_step(t.step).contacts,
+            )
             # Lookups first, then the closing steps, which is also the order they run in.
             for t in sorted(item.tasks, key=lambda t: INTERNAL[t.step].rank if t.step in INTERNAL else 0)
         ],
@@ -134,6 +149,7 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
             for e in item.evidence
         ],
         relations=[relation(r) for r in item.relations],
+        files=[svc.files.describe(f) for f in item.files],
         links=[
             LinkOut(
                 kind=x.kind,
@@ -157,16 +173,40 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
     )
 
 
+async def _files(svc: Svc, identifiers: list[str]) -> list[StoredFile]:
+    rows = []
+    for identifier in dict.fromkeys(identifiers):
+        row = await svc.files.get(identifier)
+        if row is None:
+            raise HTTPException(422, {"code": "file_missing", "message": "A file was removed. Add it again."})
+        rows.append(row)
+    return rows
+
+
+async def _plan(svc: Svc, request: PlanRequest) -> tuple[Plan, list[StoredFile]]:
+    settings = await svc.settings.load()
+    files = await _files(svc, request.files)
+    abilities = await svc.engine.abilities()
+    plan = make_plan(
+        request.starting_points,
+        request.scope,
+        settings.research.max_depth,
+        settings.sources,
+        files,
+        abilities,
+    )
+    return plan, files
+
+
 @router.post("/plan", summary="Show which steps an investigation would run")
 async def plan(request: PlanRequest, svc: Svc) -> Plan:
-    settings = await svc.settings.load()
-    return make_plan(request.starting_points, request.scope, settings.research.max_depth, settings.sources)
+    return (await _plan(svc, request))[0]
 
 
 @router.post("/plan/advice", summary="Ask the local AI which steps help with the objective")
 async def advice(request: AdviceRequest, svc: Svc) -> Advice:
     settings = await svc.settings.load()
-    result = make_plan(request.starting_points, request.scope, settings.research.max_depth, settings.sources)
+    result, _ = await _plan(svc, request)
     if result.problems or not result.targets:
         raise HTTPException(
             422, {"code": "invalid_starting_point", "message": "Correct the starting points first."}
@@ -180,12 +220,14 @@ async def advice(request: AdviceRequest, svc: Svc) -> Advice:
 
 @router.post("/investigations", status_code=201, summary="Create and start an investigation")
 async def create(request: CreateRequest, svc: Svc) -> Detail:
-    targets, problems = read_targets(request.starting_points)
+    result, files = await _plan(svc, request)
+    targets, problems = result.targets, result.problems
     if problems or not targets:
         first = problems[0] if problems else None
         message = f"{first.text}: {first.message}" if first else "Enter at least one starting point."
         raise HTTPException(422, {"code": "invalid_starting_point", "message": message})
-    name = request.name.strip() or ", ".join(t.value for t in targets)[:120]
+    labels = {f.id: f.name for f in files}
+    name = request.name.strip() or ", ".join(labels.get(t.value, t.value) for t in targets)[:120]
     try:
         identifier = await svc.engine.create(
             name=name,

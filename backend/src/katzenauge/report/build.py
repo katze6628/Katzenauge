@@ -30,6 +30,8 @@ RELATIONS = {
     "reverse_name": "is named",
     "estimated_in": "is estimated to be in",
     "registered_in": "is registered in",
+    "mentions": "mentions",
+    "recorded_at": "has location data for",
 }
 
 
@@ -67,6 +69,8 @@ class Report:
     limitations: list[str]
     assessment: list[str]
     nature: dict[str, str]
+    starting: list[str]
+    connections: list[LinkOut]
     verification: dict[str, str]
 
 
@@ -152,11 +156,12 @@ def _assessment(item: Detail) -> list[str]:
 
 def build_report(item: Detail, now: datetime | None = None) -> Report:
     now = now or datetime.now(UTC)
-    target_of = {t.id: t.target for t in item.tasks}
+    target_of = {t.id: t.label for t in item.tasks}
     order = list(dict.fromkeys(target_of.values()))
     summary = [c for c in item.conclusions if c.kind == "summary"]
     key_topics = ("registration", "network", "certificates")
     facts = [next((e.statement for e in item.evidence if e.topic == t), "") for t in key_topics]
+    names = {f.id: f.name for f in item.files}
     ran = Counter((t.title, t.contacts) for t in item.tasks if t.status == "done")
     return Report(
         item=item,
@@ -180,4 +185,6 @@ def build_report(item: Detail, now: datetime | None = None) -> Report:
         assessment=_assessment(item),
         nature=NATURE,
         verification=VERIFICATION,
+        starting=[names.get(p["value"], p["value"]) for p in item.starting_points],
+        connections=[x for x in item.links if x.kind == "connects"],
     )

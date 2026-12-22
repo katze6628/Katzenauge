@@ -19,11 +19,13 @@ class Item:
     source: str
     target: str
     relations: frozenset[Triple]
+    #: How the target is shown, such as a file name.
+    label: str = ""
 
 
 @dataclass(frozen=True)
 class FoundLink:
-    kind: Literal["supports", "contradicts"]
+    kind: Literal["supports", "contradicts", "connects"]
     title: str
     explanation: str
     first: Item
@@ -171,3 +173,30 @@ def shared_infrastructure(items: list[Item]) -> list[Shared]:
                 )
     unique = {s.statement: s for s in reversed(result)}
     return list(reversed(unique.values()))
+
+
+def shared_mentions(items: list[Item]) -> list[FoundLink]:
+    """Two files mention the same thing, or a file mentions something that was investigated."""
+    found: dict[str, FoundLink] = {}
+    targets = {i.target for i in items}
+    for a, b in combinations(items, 2):
+        if a.target == b.target:
+            continue
+        left = {v for _, kind, v in a.relations if kind == "mentions"}
+        right = {v for _, kind, v in b.relations if kind == "mentions"}
+        for value in sorted(left & right)[:5]:
+            title = f"{a.label or a.target} and {b.label or b.target} both mention {value}"
+            found.setdefault(
+                title,
+                FoundLink(
+                    "connects", title, "A shared mention can connect two files, or be a coincidence.", a, b
+                ),
+            )
+        for one, other, mentioned in ((a, b, left), (b, a, right)):
+            if other.target in mentioned and other.target in targets:
+                title = f"{one.label or one.target} mentions {other.target}, which was investigated"
+                found.setdefault(
+                    title,
+                    FoundLink("connects", title, "The findings about it may explain the file.", one, other),
+                )
+    return list(found.values())

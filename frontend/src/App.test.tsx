@@ -102,19 +102,19 @@ const plan = {
   targets: [{ type: "domain", value: "example.com" }], problems: [],
   groups: [
     { target_type: "domain", targets: ["example.com"], follow_up: false, steps: [
-      { step: "domain.dns", title: "Read DNS", contacts: "your DNS server", ready: true },
-      { step: "domain.certificates", title: "Search certificates", contacts: "Cert Spotter", ready: true }] },
+      { step: "domain.dns", title: "Read DNS", contacts: "your DNS server", ready: true, missing: null },
+      { step: "domain.certificates", title: "Search certificates", contacts: "Cert Spotter", ready: true, missing: null }] },
     { target_type: "ip", targets: [], follow_up: true, steps: [
-      { step: "ip.reputation", title: "Check reports", contacts: "AbuseIPDB", ready: false }] },
+      { step: "ip.reputation", title: "Check reports", contacts: "AbuseIPDB", ready: false, missing: "key" }] },
   ],
 };
 const investigation = {
   id: "abc", name: "My case", objective: "", starting_points: [{ type: "domain", value: "example.com" }],
   status: "completed", note: null, created_at: "2026-12-21T10:00:00Z", finished_at: null, evidence_count: 1,
-  steps_total: 2, steps_ended: 2, steps_failed: 1, scope: "full", limits: {}, active_seconds: 1, relations: [], use_ai: false, ai_model: null, links: [], conclusions: [], analysis: null,
+  steps_total: 2, steps_ended: 2, steps_failed: 1, scope: "full", limits: {}, active_seconds: 1, relations: [], files: [], use_ai: false, ai_model: null, links: [], conclusions: [], analysis: null,
   tasks: [
-    { id: 1, step: "domain.dns", title: "Read DNS", contacts: "", target: "example.com", depth: 1, status: "done", attempts: 1, message: null },
-    { id: 2, step: "domain.certificates", title: "Search certificates", contacts: "", target: "example.com", depth: 1, status: "failed", attempts: 3, message: "It has a temporary problem." }],
+    { id: 1, label: "example.com", step: "domain.dns", title: "Read DNS", contacts: "", target: "example.com", depth: 1, status: "done", attempts: 1, message: null },
+    { id: 2, label: "example.com", step: "domain.certificates", title: "Search certificates", contacts: "", target: "example.com", depth: 1, status: "failed", attempts: 3, message: "It has a temporary problem." }],
   evidence: [{ id: "E-001", task_id: 1, topic: "dns", statement: "It leads somewhere.", meaning: "Explained.", nature: "observed",
     verification: "single_source", confidence: "high", reliability: "high", source_name: "DNS", source_url: "javascript:alert(1)",
     method: "DNS query", excerpt: "<b>raw</b>", retrieved_at: "2026-12-21T10:00:00Z", entities: [], events: [] }],
@@ -198,4 +198,28 @@ test("conclusions name their author and lead to the evidence", async () => {
   expect(screen.getByText("They differ")).toBeTruthy();
   await userEvent.click(screen.getAllByRole("link", { name: "E-001" })[0]!);
   expect(await screen.findByText("<b>raw</b>")).toBeTruthy();
+});
+
+test("files are uploaded first and go into the plan request", async () => {
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = url.replace("/api/v1", "");
+    const method = init.method ?? "GET";
+    if (path.startsWith("/files?name=")) {
+      expect(init.body).toBeInstanceOf(File);
+      return new Response(JSON.stringify({ id: "f".repeat(32), name: "photo.jpg", kind: "image", format: "JPEG", size: 2e6, sha256: "", views: [] }), { status: 201 });
+    }
+    if (method !== "GET") sent.push({ url: path, method, body: init.body && JSON.parse(String(init.body)) });
+    const reply = method === "POST" && path === "/plan"
+      ? { targets: [{ type: "image", value: "f".repeat(32) }], problems: [], groups: [{ target_type: "image", targets: ["photo.jpg"], follow_up: false,
+          steps: [{ step: "image.describe", title: "Describe the image", contacts: "your local AI", ready: false, missing: "vision" }] }] }
+      : replies[path];
+    return new Response(JSON.stringify(reply ?? null), { status: 200 });
+  });
+  open("/new");
+  const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+  await userEvent.upload(input, new File(["x"], "photo.jpg", { type: "image/jpeg" }));
+  expect(await screen.findByText("photo.jpg")).toBeTruthy();
+  await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
+  expect(await screen.findByText(/Needs an AI model that understands images/)).toBeTruthy();
+  expect(sent[0]?.body).toMatchObject({ starting_points: [], files: ["f".repeat(32)] });
 });

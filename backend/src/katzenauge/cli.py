@@ -120,6 +120,8 @@ async def _live_sources(services: Services) -> bool:
     targets = {"domain": ["example.com"], "ip": ["8.8.8.8"]}
     good = True
     for step in STEPS.values():
+        if step.target_type not in targets:
+            continue  # file steps are covered by the test suite, not by outside sources
         if not has_key(step, keys):
             print(f"[{MARKS['attention']}] {step.title}: needs a key for {step.contacts}")
             continue

@@ -6,6 +6,7 @@ from .ai.service import AIService
 from .audit import AuditLog
 from .config import Config
 from .db import Database
+from .files.store import FileStore
 from .net import DnsClient, GuardedClient
 from .research.engine import Engine
 from .research.evaluator import Evaluator
@@ -22,6 +23,7 @@ class Services:
     http: GuardedClient
     dns: DnsClient
     engine: Engine
+    files: FileStore
 
     @classmethod
     def create(
@@ -35,6 +37,7 @@ class Services:
         settings, audit = SettingsStore(db), AuditLog(db)
         http, dns = http or GuardedClient(), dns or DnsClient()
         ai = ai or AIService(config.allow_remote_ollama)
+        files = FileStore(db, config.data_dir / "files")
         return cls(
             config=config,
             db=db,
@@ -43,7 +46,8 @@ class Services:
             http=http,
             dns=dns,
             ai=ai,
-            engine=Engine(db, settings, audit, http, dns, Evaluator(db, settings, ai)),
+            engine=Engine(db, settings, audit, http, dns, Evaluator(db, settings, ai, files), files),
+            files=files,
         )
 
     async def close(self) -> None:

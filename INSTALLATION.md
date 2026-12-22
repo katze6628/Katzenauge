@@ -8,7 +8,9 @@ sudo apt install python3-venv libpango-1.0-0 libpangoft2-1.0-0 libharfbuzz-subse
 sudo apt install libimage-exiftool-perl tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu
 ```
 
-The Pango libraries are needed for PDF reports. ExifTool and Tesseract are first used in stage 4. The system check mentions them until they are installed.
+The Pango libraries are needed for PDF reports. ExifTool reads all photo details (without it only
+common ones are read). Tesseract reads text in images and scanned PDFs. Install a `tesseract-ocr-*`
+package for each language your files use.
 Node.js is not needed: the finished interface is included.
 
 ## 2. Ollama
@@ -52,6 +54,8 @@ It does not use sudo.
 | "The AI ran out of room for its answer" | Raise "Working memory" in the advanced AI settings, if your graphics memory allows it |
 | "The AI did not answer in the form Katzenauge needs" | Try a larger model. `doctor --live` shows how a model handles the real tasks |
 | "No statement of the AI could be backed by the evidence" | Press "Write AI summary" again, or choose a larger model |
+| "The file could not be read: it needed too much memory or time" | The file is very large or damaged. Try a smaller copy |
+| Text in images is missing | Install Tesseract and the language packages your files use |
 | Something else | Read `~/.local/share/katzenauge/logs/katzenauge.log` |
 
 ## Update and remove

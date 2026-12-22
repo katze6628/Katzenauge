@@ -14,6 +14,15 @@ The complete machine-readable description is at `/api/openapi.json` while Katzen
 | `GET /api/v1/storage` | Where data is kept |
 | `GET /api/v1/activity?limit=50` | Recent activity |
 
+### Files
+
+| Method and path | Purpose |
+|---|---|
+| `POST /api/v1/files?name=photo.jpg` | Upload one file as the raw request body, up to 100 MB |
+| `GET /api/v1/files/{id}/view/{view}` | `original`, `preview` or `ela` picture of an image |
+
+Plans and investigations take uploaded file ids in `files`, next to `starting_points`.
+
 ### Investigations
 
 | Method and path | Purpose |

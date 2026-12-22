@@ -23,6 +23,8 @@ class FakeOllama:
         #: Replies by the kind of answer asked for. A list is used up one by one.
         self.answers: dict[str, object] = {
             "FollowUp": {"enough": True, "choices": []},
+            "Names": {"people": [], "organizations": [], "places": [], "topics": []},
+            "Vision": {"description": "", "objects": [], "location_clues": [], "time_clues": []},
             "Analysis": {
                 "summary": [{"text": "The site is hosted by EXAMPLE-AS.", "evidence": ["E-001"]}],
                 "interpretations": [],

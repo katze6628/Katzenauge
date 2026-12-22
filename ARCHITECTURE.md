@@ -27,6 +27,10 @@ Browser (React)  --HTTP-->  FastAPI on 127.0.0.1
 | `research/grounding.py` | Finds details in a statement that the cited evidence does not contain |
 | `research/evaluator.py` | Connects the three above with the database |
 | `report/` | Builds the report from saved results and turns it into a PDF |
+| `files/store.py` | Stores uploads under their SHA-256 hash and removes unused ones |
+| `files/isolate.py` | Starts the file reader as a separate, limited process |
+| `files/worker.py` | The file reader: text, metadata, OCR, previews, error level pictures |
+| `files/text.py` | Language, frequent words, dates, mentions and writing statistics, by rules |
 | `models.py` | Tables for investigations, tasks, evidence, entities and relations |
 | `catalog.py` | Which research modules exist, and whether they work |
 | `migrations/` | Database schema, applied automatically at start |
@@ -57,6 +61,14 @@ Browser (React)  --HTTP-->  FastAPI on 127.0.0.1
 5. Searching ends when nothing is left or a limit is reached (time, sources, steps, depth).
 6. The findings are compared, and the AI writes the summary. These two steps run even after a limit.
 
+## Files
+
+Uploads are checked by their first bytes, not their name, and stored under their hash. They are read
+by `files/worker.py` in its own process with at most 2 GB of memory, 240 seconds of processor time and
+an empty environment. A file that crashes the reader fails only its own step. Steps for one file wait
+for the step that reads it (`Step.after`). Deleting an investigation deletes its files, unless another
+investigation uses them. Uploads that never became part of an investigation are deleted after a day.
+
 ## What the AI may and may not do
 
 The model has no tools and cannot start anything. It answers three questions in a fixed JSON form:
@@ -65,6 +77,8 @@ The model has no tools and cannot start anything. It answers three questions in 
 |---|---|---|
 | Review the plan | Which steps to keep, and why | Unknown steps are ignored. The user decides |
 | Look further | Targets from a given list | Anything not on the list is ignored. Limits apply |
+| Recognize names | People, organizations, places | Names that do not appear in the document are dropped |
+| Describe an image | Description, objects, clues | Always labelled as the AI's reading. Clues are low-confidence ideas |
 | Summarize | Statements with evidence numbers | See below |
 
 A statement is discarded if it cites no existing evidence, or if it contains an address, domain, network

@@ -2,14 +2,27 @@
 
 from ..identifiers import Identifier
 from ..settings_store import SourceSettings
-from . import domains, network
+from . import documents, domains, images, network
 from .base import Step
 
-STEPS: dict[str, Step] = {step.id: step for step in [*domains.STEPS, *network.STEPS]}
+STEPS: dict[str, Step] = {
+    step.id: step for step in [*domains.STEPS, *network.STEPS, *documents.STEPS, *images.STEPS]
+}
 
 
 def has_key(step: Step, keys: SourceSettings) -> bool:
     return step.needs_key is None or bool(getattr(keys, step.needs_key))
+
+
+def missing(step: Step, keys: SourceSettings, ai: set[str]) -> str | None:
+    """What a step lacks to run: "key", "ai" or "vision"."""
+    if not has_key(step, keys):
+        return "key"
+    if step.needs_ai is not None and not ai:
+        return "ai"
+    if step.needs_ai == "vision" and "vision" not in ai:
+        return "vision"
+    return None
 
 
 def steps_for(target: Identifier, scope: str) -> list[Step]:

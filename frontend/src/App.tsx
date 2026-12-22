@@ -20,6 +20,8 @@ export function App() {
         <Route path="investigations/:id" element={<InvestigationPage />} />
         <Route path="reports" element={<Reports />} />
         <Route path="domains" element={<TypePage key="domain" type="domain" />} />
+        <Route path="images" element={<TypePage key="image" type="image" />} />
+        <Route path="documents" element={<TypePage key="document" type="document" />} />
         <Route path="network" element={<TypePage key="ip" type="ip" />} />
         <Route path="settings/:section?" element={<SettingsPage />} />
         {destinations.filter((entry) => entry.planned).map((entry) => (

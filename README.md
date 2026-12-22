@@ -131,15 +131,15 @@ Findings are presented with source references and uncertainty indicators. A matc
 
 ## Project Status
 
-Domains and IP addresses can be investigated, with a summary by your local AI and a PDF report. This
-table is updated with every stage.
+Domains, IP addresses, documents and images can be investigated, with a summary by your local AI
+and a PDF report. This table is updated with every stage.
 
 | Stage | Contents | State |
 |---|---|---|
 | 1. Foundation | Interface, settings, local AI connection, system check, database | Working |
 | 2. First investigation | Domains, IP addresses, wizard, live progress, evidence, JSON export | Working |
 | 3. AI research | Planning, cross-checking, contradictions, PDF reports | Working |
-| 4. Files | Documents and images | Planned |
+| 4. Files | Documents and images | Working |
 | 5. Web and usernames | Search, page extraction, public profile checks | Planned |
 | 6. Connections | Interactive graph, comparison across documents | Planned |
 | 7. Hardening | Security tests, accessibility, performance, final documentation | Planned |

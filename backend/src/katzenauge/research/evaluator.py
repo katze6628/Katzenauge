@@ -8,18 +8,40 @@ from sqlalchemy.orm import selectinload
 from ..ai.base import AIError
 from ..ai.service import AIService
 from ..db import Database
+from ..files import text as reading
+from ..files.store import FileStore
 from ..identifiers import Identifier, NotUsable, parse
 from ..models import Conclusion, Evidence, Investigation, Link
-from ..settings_store import SettingsStore
-from .analyst import Analyst, EvidenceView
-from .compare import Item, compare, shared_infrastructure
+from ..modules.base import AIAccess, Reply
+from ..net import SourceError
+from ..settings_store import AISettings, SettingsStore
+from .analyst import Analyst, EvidenceView, _room
+from .compare import FoundLink, Item, compare, shared_infrastructure, shared_mentions
 
 MAX_CANDIDATES = 40
 
 
+class _Access:
+    """The local AI for module steps, with its errors turned into source errors."""
+
+    def __init__(self, ai: AIService, settings: AISettings, vision: bool) -> None:
+        self._ai, self._settings, self.vision = ai, settings, vision
+
+    async def ask(
+        self, system: str, user: str, reply: type[Reply], max_tokens: int, image: bytes | None = None
+    ) -> Reply:
+        try:
+            return await self._ai.ask(self._settings, system, user, reply, max_tokens, image)
+        except AIError as exc:
+            raise SourceError(exc.message) from exc
+
+    async def room(self) -> int:
+        return _room(await self._ai.context_size(self._settings))
+
+
 class Evaluator:
-    def __init__(self, db: Database, settings: SettingsStore, ai: AIService) -> None:
-        self._db, self._settings, self._ai = db, settings, ai
+    def __init__(self, db: Database, settings: SettingsStore, ai: AIService, files: FileStore) -> None:
+        self._db, self._settings, self._ai, self._files = db, settings, ai, files
         self._analyst = Analyst(ai)
 
     async def _load(self, identifier: str) -> Investigation:
@@ -32,6 +54,7 @@ class Evaluator:
                 selectinload(Investigation.entities),
                 selectinload(Investigation.relations),
                 selectinload(Investigation.links),
+                selectinload(Investigation.files),
             )
         )
         async with self._db.read() as session:
@@ -42,6 +65,20 @@ class Evaluator:
         settings = (await self._settings.load()).ai
         status = await self._ai.status(settings)
         return settings.model if status.state == "ready" else None
+
+    async def abilities(self) -> set[str]:
+        """What the local AI can do right now: nothing, "text", or "text" and "vision"."""
+        settings = (await self._settings.load()).ai
+        status = await self._ai.status(settings)
+        if status.state != "ready":
+            return set()
+        return {"text", "vision"} if status.vision else {"text"}
+
+    async def access(self) -> AIAccess | None:
+        abilities = await self.abilities()
+        if not abilities:
+            return None
+        return _Access(self._ai, (await self._settings.load()).ai, "vision" in abilities)
 
     async def require_ready(self) -> str:
         settings = (await self._settings.load()).ai
@@ -59,11 +96,20 @@ class Evaluator:
         triples: dict[int, set[tuple[str, str, str]]] = {}
         for r in item.relations:
             triples.setdefault(r.evidence_id, set()).add((names[r.source_id], r.type, names[r.target_id]))
+        labels = {f.id: f.name for f in item.files}
         items = [
-            Item(e.id, e.number, e.source_name, targets[e.task_id], frozenset(triples.get(e.id, ())))
+            Item(
+                e.id,
+                e.number,
+                e.source_name,
+                targets[e.task_id],
+                frozenset(triples.get(e.id, ())),
+                labels.get(targets[e.task_id], targets[e.task_id]),
+            )
             for e in item.evidence
         ]
-        links, shared = compare(items), shared_infrastructure(items)
+        links = compare(items) + shared_mentions(items) + self._duplicates(item, items)
+        shared = shared_infrastructure(items)
         agreed = {i.id for link in links if link.kind == "supports" for i in (link.first, link.second)}
         disputed = {i.id for link in links if link.kind == "contradicts" for i in (link.first, link.second)}
         async with self._db.write() as session:
@@ -103,7 +149,38 @@ class Evaluator:
             ):
                 await session.execute(update(Evidence).where(Evidence.id.in_(ids)).values(verification=state))
         against = sum(link.kind == "contradicts" for link in links)
-        return f"{len(links) - against} agreements and {against} contradictions between sources."
+        connected = sum(link.kind == "connects" for link in links)
+        message = (
+            f"{len(links) - against - connected} agreements and {against} contradictions between sources."
+        )
+        return message + (f" {connected} connections between files." if connected else "")
+
+    def _duplicates(self, item: Investigation, items: list[Item]) -> list[FoundLink]:
+        """Documents that share most of their text."""
+        first: dict[str, Item] = {}
+        for entry in items:
+            first.setdefault(entry.target, entry)
+        texts = {
+            f.id: reading.shingles(self._files.text(f))
+            for f in item.files
+            if f.kind == "document" and f.id in first
+        }
+        found = []
+        names = sorted(texts)
+        for index, a in enumerate(names):
+            for b in names[index + 1 :]:
+                share = reading.overlap(texts[a], texts[b])
+                if share >= 0.5:
+                    found.append(
+                        FoundLink(
+                            "connects",
+                            f"{first[a].label} and {first[b].label} are {share:.0%} the same text",
+                            "One is probably a copy or a changed version of the other.",
+                            first[a],
+                            first[b],
+                        )
+                    )
+        return found
 
     # --- AI -------------------------------------------------------------------------
 

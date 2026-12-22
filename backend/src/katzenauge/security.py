@@ -6,8 +6,11 @@ from urllib.parse import urlsplit
 from starlette.requests import Request
 from starlette.responses import JSONResponse, Response
 
+from .files.store import MAX_BYTES as MAX_UPLOAD_BYTES
+
 LOCAL_NAMES = {"127.0.0.1", "localhost", "::1"}
 MAX_BODY_BYTES = 64 * 1024
+UPLOAD_PATH = "/api/v1/files"
 CSP = (
     "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
     "font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; "
@@ -37,7 +40,8 @@ async def guard(request: Request, call_next: Callable[[Request], Awaitable[Respo
         length = request.headers.get("content-length", "0")
         if "transfer-encoding" in request.headers or not length.isdigit():
             return _refuse(411, "length_required", "Send a Content-Length header.")
-        if int(length) > MAX_BODY_BYTES:
+        limit = MAX_UPLOAD_BYTES if request.url.path == UPLOAD_PATH else MAX_BODY_BYTES
+        if int(length) > limit:
             return _refuse(413, "too_large", "The request is too large.")
     response = await call_next(request)
     # Browsers show PDF files in a viewer of their own, which this policy could stop.

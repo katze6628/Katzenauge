@@ -38,6 +38,7 @@ class Investigation(Base):
     relations: Mapped[list["Relation"]] = relationship(cascade=CASCADE, order_by="Relation.id")
     links: Mapped[list["Link"]] = relationship(cascade=CASCADE, order_by="Link.id")
     conclusions: Mapped[list["Conclusion"]] = relationship(cascade=CASCADE, order_by="Conclusion.id")
+    files: Mapped[list["StoredFile"]] = relationship(secondary="investigation_files")
 
 
 def _owner() -> Mapped[str]:
@@ -152,3 +153,25 @@ class Conclusion(Base):
     detail: Mapped[str] = mapped_column(Text)
     evidence_numbers: Mapped[list[int]] = mapped_column(JSON)
     confidence: Mapped[str] = mapped_column(String(10))
+
+
+investigation_files = Table(
+    "investigation_files",
+    Base.metadata,
+    Column("investigation_id", ForeignKey("investigations.id", ondelete="CASCADE"), primary_key=True),
+    Column("file_id", ForeignKey("files.id", ondelete="CASCADE"), primary_key=True),
+)
+
+
+class StoredFile(Base):
+    """An uploaded file. The content lives on disk under its hash, see files/store.py."""
+
+    __tablename__ = "files"
+
+    id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    sha256: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    size: Mapped[int]
+    kind: Mapped[str] = mapped_column(String(20))
+    format: Mapped[str] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)

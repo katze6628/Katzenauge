@@ -4,7 +4,8 @@
 |---|---|
 | Domains | Working |
 | IP addresses | Working |
-| Images, documents | Stage 4 |
+| Documents | Working |
+| Images | Working |
 | Websites, usernames | Stage 5 |
 
 ## Steps
@@ -20,12 +21,19 @@
 | `ip.location` | MaxMind GeoLite2 through RIPEstat | | |
 | `ip.reputation` | AbuseIPDB | | required |
 
+| `document.text` | The file itself: text, details, words, mentions, dates, style | yes | |
+| `document.names` | Local AI: people, organizations, places, topics | | needs AI |
+| `image.metadata` | The file itself: EXIF, IPTC, XMP, location data | yes | |
+| `image.text` | Tesseract: text in the image | yes | |
+| `image.checks` | Rules: editing software, dates, embedded preview, error level picture | | |
+| `image.describe` | A local model that understands images | | needs an image model |
+
 ## Closing steps
 
 | Step | Uses AI | What it does |
 |---|---|---|
 | `research.follow_up` | yes | Picks discovered targets that are worth examining |
-| `research.compare` | no | Compares name servers, countries and names across sources, and finds shared infrastructure |
+| `research.compare` | no | Compares name servers, countries and names across sources, finds shared infrastructure, shared mentions between files and near-identical documents |
 | `research.analysis` | yes | Writes summary, conclusions and open questions |
 
 Known limits: expired certificates and ownership history are not covered. Only the first page of

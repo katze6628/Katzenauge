@@ -16,11 +16,12 @@ from sqlalchemy import delete, func, select, update
 from ..ai.base import AIError
 from ..audit import AuditLog
 from ..db import Database, utcnow
+from ..files.store import FileStore
 from ..identifiers import Identifier
 from ..logs import LOGGER
-from ..models import Entity, Evidence, Investigation, Relation, Task
+from ..models import Entity, Evidence, Investigation, Relation, StoredFile, Task, investigation_files
 from ..modules.base import Context, EntityRef, Result
-from ..modules.registry import STEPS, has_key, steps_for
+from ..modules.registry import STEPS, missing, steps_for
 from ..net import DnsClient, GuardedClient, SourceError, SourceUnavailable
 from ..settings_store import ResearchSettings, SettingsStore
 from .evaluator import Evaluator
@@ -56,11 +57,12 @@ class Engine:
         http: GuardedClient,
         dns: DnsClient,
         evaluator: Evaluator,
+        files: FileStore,
         delay: Callable[[int], float] = lambda attempt: 3.0 * attempt,
     ) -> None:
         self._db, self._settings, self._audit = db, settings, audit
         self._http, self._dns, self._delay = http, dns, delay
-        self._evaluator = evaluator
+        self._evaluator, self._files = evaluator, files
         self._runs: dict[str, _Run] = {}
         self._listeners: dict[str, set[asyncio.Event]] = {}
 
@@ -108,6 +110,13 @@ class Engine:
                 starting_points=[t.model_dump() for t in targets],
                 skipped_steps=skipped,
                 limits=limits.model_dump(),
+                files=list(
+                    await session.scalars(
+                        select(StoredFile).where(
+                            StoredFile.id.in_([t.value for t in targets if t.type in ("document", "image")])
+                        )
+                    )
+                ),
                 use_ai=model is not None,
                 ai_model=model,
             )
@@ -192,6 +201,9 @@ class Engine:
             )
         await self.resume(identifier)
 
+    async def abilities(self) -> set[str]:
+        return await self._evaluator.abilities()
+
     async def analyse(self, identifier: str) -> None:
         """Compare the findings and let the AI write the summary, for the first time or again."""
         if await self._status(identifier) not in {"completed", "cancelled"}:
@@ -214,12 +226,21 @@ class Engine:
         if run is not None and run.task is not None:
             run.task.cancel()
             await asyncio.wait([run.task])
+        async with self._db.session() as session:
+            owned = list(
+                await session.scalars(
+                    select(investigation_files.c.file_id).where(
+                        investigation_files.c.investigation_id == identifier
+                    )
+                )
+            )
         async with self._db.write() as session:
             item = await session.get(Investigation, identifier)
             if item is not None:
                 for name in ("links", "conclusions", "relations", "evidence", "entities", "tasks"):
                     await session.refresh(item, [name])
                 await session.delete(item)
+        await self._files.release(owned)
         self._notify(identifier)
 
     # --- telling the interface ------------------------------------------------
@@ -274,7 +295,7 @@ class Engine:
         used = item.active_seconds
         started = time.monotonic()
         keys = (await self._settings.load()).sources
-        context = Context(self._http, self._dns, keys)
+        context = Context(self._http, self._dns, keys, self._files, await self._evaluator.access())
         #: Running steps, and whether each is an internal one.
         active: dict[asyncio.Task[None], bool] = {}
         note: str | None = None
@@ -382,7 +403,14 @@ class Engine:
             open_tasks = list(await session.scalars(query.order_by(Task.depth, Task.id)))
             lookups = [t for t in open_tasks if t.step in STEPS]
             if lookups:
-                chosen = [t for t in lookups if t.status == "pending"][: max(count, 0)]
+                # A step waits while the step it builds on is still open for the same target.
+                unfinished = {(t.step, t.target) for t in lookups}
+                ready = [
+                    t
+                    for t in lookups
+                    if t.status == "pending" and (STEPS[t.step].after, t.target) not in unfinished
+                ]
+                chosen = ready[: max(count, 0)]
             else:  # internal steps need all findings, so they wait for the lookups
                 chosen = sorted(open_tasks, key=lambda t: INTERNAL[t.step].rank)[:1]
                 chosen = [t for t in chosen if t.status == "pending"]
@@ -562,6 +590,7 @@ class Engine:
     async def _add_steps(self, identifier: str, targets: list[Identifier], depth: int) -> int:
         """Queue steps for targets. Repeated ones and those beyond the limits are left out."""
         keys = (await self._settings.load()).sources
+        abilities = await self._evaluator.abilities()
         added = 0
         async with self._db.write() as session:
             item = await session.get_one(Investigation, identifier)
@@ -583,7 +612,7 @@ class Engine:
                     if (
                         key in existing
                         or step.id in item.skipped_steps
-                        or not has_key(step, keys)
+                        or missing(step, keys, abilities)
                         or len(existing) >= limits.max_tasks
                     ):
                         continue

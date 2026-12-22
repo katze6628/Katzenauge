@@ -158,7 +158,13 @@ class AIService:
         return settings.context_tokens
 
     async def ask(
-        self, settings: AISettings, system: str, user: str, reply: type[Reply], max_tokens: int
+        self,
+        settings: AISettings,
+        system: str,
+        user: str,
+        reply: type[Reply],
+        max_tokens: int,
+        image: bytes | None = None,
     ) -> Reply:
         """Ask for an answer in the form of ``reply``. Tries twice before giving up."""
         if settings.model is None:
@@ -174,6 +180,7 @@ class AIService:
                 context_tokens=settings.context_tokens,
                 timeout_seconds=settings.timeout_seconds,
                 max_tokens=max_tokens,
+                image=image,
             )
             try:
                 return reply.model_validate_json(result.text)

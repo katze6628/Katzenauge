@@ -32,6 +32,11 @@ class Config(BaseSettings):
             raise ValueError("Katzenauge only listens on this computer (127.0.0.1, ::1, localhost)")
         return value
 
+    @field_validator("data_dir")
+    @classmethod
+    def _absolute(cls, value: Path) -> Path:
+        return value.expanduser().resolve()
+
     @property
     def database_path(self) -> Path:
         return self.data_dir / "katzenauge.db"

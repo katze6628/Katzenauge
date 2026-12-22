@@ -75,9 +75,37 @@ export interface Storage { data_dir: string; database_bytes: number; log_file: s
 export interface Activity { id: number; at: string; action: string; detail: Record<string, unknown> }
 
 export type Scope = "quick" | "full";
-export interface Target { type: "domain" | "ip"; value: string }
+export interface Target { type: "domain" | "ip" | "document" | "image"; value: string }
 
-export interface PlannedStep { step: string; title: string; contacts: string; ready: boolean }
+export interface FileInfo {
+  id: string;
+  name: string;
+  kind: "document" | "image";
+  format: string;
+  size: number;
+  sha256: string;
+  views: ("original" | "preview" | "ela")[];
+}
+
+export async function uploadFile(file: File): Promise<FileInfo> {
+  let response: Response;
+  try {
+    response = await fetch(`/api/v1/files?name=${encodeURIComponent(file.name)}`, {
+      method: "POST",
+      headers: { "X-Katzenauge": "1", "Content-Type": "application/octet-stream" },
+      body: file,
+    });
+  } catch {
+    throw new ApiError("Katzenauge is not answering. Check that it is still running in the terminal.");
+  }
+  const data = await response.json().catch(() => null);
+  if (!response.ok) throw new ApiError(`${file.name}: ${data?.error?.message ?? `upload failed (${response.status})`}`);
+  return data as FileInfo;
+}
+
+export const fileView = (id: string, view: FileInfo["views"][number]) => `/api/v1/files/${id}/view/${view}`;
+
+export interface PlannedStep { step: string; title: string; contacts: string; ready: boolean; missing: "key" | "ai" | "vision" | null }
 export interface Plan {
   targets: Target[];
   problems: { text: string; message: string }[];
@@ -103,6 +131,7 @@ export interface Summary {
 
 export interface Task {
   id: number;
+  label: string;
   step: string;
   title: string;
   contacts: string;
@@ -146,6 +175,7 @@ export interface Investigation extends Summary {
   tasks: Task[];
   evidence: Evidence[];
   relations: Relation[];
+  files: FileInfo[];
   use_ai: boolean;
   ai_model: string | null;
   links: SourceLink[];
@@ -153,7 +183,7 @@ export interface Investigation extends Summary {
   analysis: { open_questions: string[]; rejected: number; left_out: number } | null;
 }
 
-export interface SourceLink { kind: "supports" | "contradicts"; title: string; explanation: string; evidence: string[] }
+export interface SourceLink { kind: "supports" | "contradicts" | "connects"; title: string; explanation: string; evidence: string[] }
 
 export interface Conclusion {
   kind: "summary" | "interpretation" | "hypothesis";

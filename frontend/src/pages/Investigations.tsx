@@ -1,7 +1,8 @@
 import { Search } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Link, useNavigate } from "react-router";
-import { useInvestigations, useModules, type Target } from "../api";
+import { useInvestigations, useModules, type FileInfo, type Target } from "../api";
+import { FilePicker } from "../components/FilePicker";
 import { InvestigationList } from "../components/InvestigationList";
 import { Button, buttonClass, inputClass, Loading, Page, Problem } from "../components/ui";
 
@@ -25,16 +26,21 @@ export function Investigations() {
   );
 }
 
-const pages = {
+const pages: Record<Target["type"], { title: string; module: string; label: string; placeholder: string }> = {
   domain: { title: "Domains", module: "domains", label: "Domain or web address", placeholder: "example.com" },
   ip: { title: "IP addresses", module: "network", label: "IP address", placeholder: "93.184.216.34" },
+  image: { title: "Images", module: "images", label: "Images", placeholder: "" },
+  document: { title: "Documents", module: "documents", label: "Documents", placeholder: "" },
 };
+const accepts = { image: "image/*,.tif,.tiff", document: ".pdf,.docx,.txt,.md,.csv,.log,.html,.htm" };
 
 /** A shortcut into the wizard, with the investigations of this kind below. */
 export function TypePage({ type }: { type: Target["type"] }) {
   const page = pages[type];
   const navigate = useNavigate();
   const [value, setValue] = useState("");
+  const [files, setFiles] = useState<FileInfo[]>([]);
+  const forFiles = type === "image" || type === "document";
   const module = useModules().data?.find((entry) => entry.id === page.module);
   const { data, error } = useInvestigations();
   const mine = data?.filter((item) => item.starting_points.some((point) => point.type === type)) ?? [];
@@ -44,6 +50,15 @@ export function TypePage({ type }: { type: Target["type"] }) {
   };
   return (
     <Page title={page.title} intro={module?.summary}>
+      {forFiles ? (
+        <div className="max-w-2xl">
+          <FilePicker files={files} onChange={setFiles} accept={accepts[type]} />
+          <Button tone="main" className="mt-4" disabled={files.length === 0}
+            onClick={() => navigate("/new", { state: { files } })}>
+            <Search className="size-5" aria-hidden="true" />Plan the analysis
+          </Button>
+        </div>
+      ) : (
       <form onSubmit={submit}>
         <label htmlFor="value" className="font-semibold">{page.label}</label>
         <div className="mt-2 flex flex-wrap gap-3">
@@ -52,6 +67,12 @@ export function TypePage({ type }: { type: Target["type"] }) {
           <Button tone="main" type="submit"><Search className="size-5" aria-hidden="true" />Plan the search</Button>
         </div>
       </form>
+      )}
+      {type === "image" && (
+        <p className="mt-6 max-w-[62ch] border-l-4 border-amber pl-4">
+          Katzenauge does not recognize faces or identify people. Location clues are leads to check, never a finding.
+        </p>
+      )}
       {type === "ip" && (
         <p className="mt-6 max-w-[62ch] border-l-4 border-amber pl-4">
           An IP address leads to a provider and a rough region. It does not reveal who is using it or where they live.

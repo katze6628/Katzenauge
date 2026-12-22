@@ -17,6 +17,11 @@
 - The AI has no tools. It can only pick from lists and write statements, and both are checked. Collected
   text is passed to it as quoted data (see ARCHITECTURE.md).
 - PDF reports cannot load anything from outside.
+- Uploaded files are identified by their content, stored under their hash, and read in a separate
+  process with limits on memory, time and written data, and without your environment. That process
+  is not cut off from the network, but the readers it uses do not open connections.
+- Internal storage paths are removed from metadata before it is shown.
+- Deleted files are removed from disk. On SSDs this does not guarantee that the data cannot be recovered.
 - Collected text is displayed as plain text only.
 - Names, addresses and emails of private people in registration records are discarded, not stored.
 - Deleted investigations are overwritten in the database file.
@@ -33,7 +38,7 @@ from there to the servers of the domain, so its operator could notice the lookup
 
 ## Arriving with the features that need it
 
-Checks of robots.txt and isolated file parsing arrive together with the first code that needs them.
+Checks of robots.txt arrive together with the first code that needs them.
 
 ## Limits that will stay
 

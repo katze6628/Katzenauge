@@ -11,7 +11,7 @@ from pydantic import BaseModel
 _ANY = PublicSuffixList(accept_unknown=False)
 _ICANN = PublicSuffixList(accept_unknown=False, only_icann=True)
 
-TargetType = Literal["domain", "ip"]
+TargetType = Literal["domain", "ip", "document", "image"]
 
 
 class Identifier(BaseModel, frozen=True):

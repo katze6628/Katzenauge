@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from . import __version__, logs
-from .api import investigations, routes
+from .api import files, investigations, routes
 from .config import Config
 from .db import migrate
 from .logs import LOGGER
@@ -35,6 +35,7 @@ def create_app(
         await asyncio.to_thread(migrate, config.database_path)
         services = build(config)
         await services.engine.recover()
+        await services.files.prune()
         settings = await services.settings.load()
         LOGGER.setLevel(settings.logging.level)
         await services.audit.prune(settings.privacy.activity_retention_days)
@@ -82,6 +83,7 @@ def create_app(
 
     app.include_router(routes.router)
     app.include_router(investigations.router)
+    app.include_router(files.router)
     if (WEB / "index.html").is_file():
         app.mount("/assets", StaticFiles(directory=WEB / "assets"), name="assets")
 

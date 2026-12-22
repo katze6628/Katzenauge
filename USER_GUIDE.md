@@ -10,7 +10,7 @@
 ## Your first investigation
 
 1. Press **Start new investigation**.
-2. Enter a domain such as `example.com`, a web address or an IP address.
+2. Enter a domain such as `example.com`, a web address or an IP address, or add files.
 3. Press **Review the plan**. You see every step and which service it asks. Untick what you do not want.
 4. If you described what you want to find out, your local AI says what it understood and may suggest
    leaving out steps. You decide.
@@ -18,6 +18,23 @@
 
 You can pause, continue or cancel at any time, or close Katzenauge and continue later. If a step failed,
 **Repeat failed steps** tries only those again.
+
+## Documents and images
+
+Add files in the wizard, or on the **Documents** and **Images** pages. They are read on this computer.
+
+- **Documents** (PDF, Word, text, HTML): details such as author and dates, frequent words, mentioned
+  domains, addresses and dates, and with local AI the names of people, organizations and places.
+- **Images** (JPEG, PNG, WebP, TIFF, GIF, BMP): camera details and location data, text in the image,
+  signs of later changes and an error level picture. A model that understands images also describes
+  it and suggests clues to where it was taken.
+
+Metadata can be removed or changed, so location data is a lead, not proof. Location clues from the
+AI are ideas to check in the picture yourself. Katzenauge does not recognize faces or identify people,
+and the writing statistics of a document never say who wrote it.
+
+When files mention each other's domains, or two documents are mostly the same text, the section
+**Connections between files** shows it.
 
 ## Summary, conclusions and contradictions
 

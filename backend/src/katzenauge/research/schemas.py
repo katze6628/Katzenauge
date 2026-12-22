@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 
 from pydantic import AfterValidator, BaseModel, ConfigDict
 
+from ..files.store import FileOut
 from ..modules.base import Event
 from ..settings_store import ResearchSettings
 
@@ -17,6 +18,8 @@ class FromRow(BaseModel):
 
 class TaskOut(FromRow):
     id: int
+    #: The target as people see it, such as a file name.
+    label: str
     step: str
     title: str
     contacts: str
@@ -61,7 +64,7 @@ class RelationOut(BaseModel):
 
 
 class LinkOut(BaseModel):
-    kind: Literal["supports", "contradicts"]
+    kind: Literal["supports", "contradicts", "connects"]
     title: str
     explanation: str
     evidence: list[str]
@@ -106,6 +109,7 @@ class Detail(Summary):
     tasks: list[TaskOut]
     evidence: list[EvidenceOut]
     relations: list[RelationOut]
+    files: list[FileOut]
     use_ai: bool
     ai_model: str | None
     links: list[LinkOut]

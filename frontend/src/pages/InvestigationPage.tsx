@@ -3,7 +3,7 @@ import { Check, Clock, Download, FileText, LoaderCircle, Minus, Pause, Play, Rot
 import { AlertDialog, Collapsible } from "radix-ui";
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
-import { api, useInvestigation, type Conclusion, type Evidence, type Investigation, type Task } from "../api";
+import { api, fileView, useInvestigation, type FileInfo, type Conclusion, type Evidence, type Investigation, type Task } from "../api";
 import { Button, buttonClass, Loading, Problem } from "../components/ui";
 import { reportUrl } from "./Reports";
 import { count, levelLabel, natureLabel, statusText, taskLabel, topicLabel, verificationLabel, when } from "../labels";
@@ -25,7 +25,7 @@ export function InvestigationPage() {
       <h1 className="text-3xl font-bold tracking-tight break-words">{data.name}</h1>
       {data.objective && <p className="mt-2 max-w-[62ch] text-lg text-soft break-words">{data.objective}</p>}
       <p className="mt-2 text-soft">
-        Started {when(data.created_at)} with {data.starting_points.map((point) => point.value).join(", ")}
+        Started {when(data.created_at)} with {data.starting_points.map((point) => data.files.find((file) => file.id === point.value)?.name ?? point.value).join(", ")}
       </p>
       <Progress item={data} />
       <Problem error={error} />
@@ -94,7 +94,7 @@ function Progress({ item }: { item: Investigation }) {
       <progress value={item.steps_ended} max={item.steps_total} aria-label="Steps done" className="steps mt-5" />
       {active && current.length > 0 && (
         <ul className="mt-3 text-soft">
-          {current.map((task) => <li key={task.id} className="break-words">{task.title}: {task.target}</li>)}
+          {current.map((task) => <li key={task.id} className="break-words">{task.title}: {task.label}</li>)}
         </ul>
       )}
       <Problem error={act.error} />
@@ -152,6 +152,7 @@ function Results({ item }: { item: Investigation }) {
   const further = item.conclusions.filter((entry) => entry.kind !== "summary");
   const contradictions = item.links.filter((link) => link.kind === "contradicts");
   const agreements = item.links.filter((link) => link.kind === "supports");
+  const connections = item.links.filter((link) => link.kind === "connects");
   const today = new Date().toISOString().slice(0, 10);
   const events = item.evidence
     .flatMap((entry) => entry.events.map((event) => ({ ...event, id: entry.id })))
@@ -211,6 +212,19 @@ function Results({ item }: { item: Investigation }) {
           </ul>
         </section>
       )}
+      {connections.length > 0 && (
+        <section aria-labelledby="connections">
+          <h2 id="connections" className="text-xl font-bold">Connections between files</h2>
+          <ul className="mt-2 space-y-2">
+            {connections.map((link) => (
+              <li key={link.title}>
+                <p className="break-words">{link.title} <Citations ids={link.evidence} /></p>
+                <p className="text-soft">{link.explanation}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {events.length > 0 && (
         <section aria-labelledby="timeline">
           <h2 id="timeline" className="text-xl font-bold">Timeline</h2>
@@ -232,6 +246,35 @@ function Results({ item }: { item: Investigation }) {
   );
 }
 
+/** The picture itself, with the error level picture one click away. */
+function ImagePanel({ file }: { file: FileInfo }) {
+  const pictures = file.views.filter((view) => view !== "ela");
+  const [view, setView] = useState<"image" | "ela">("image");
+  if (pictures.length === 0) return null;
+  const source = view === "ela" ? fileView(file.id, "ela") : fileView(file.id, pictures.includes("preview") ? "preview" : "original");
+  return (
+    <figure className="mt-3 mb-2">
+      {file.views.includes("ela") && (
+        <div role="group" aria-label="Picture" className="mb-2 inline-flex rounded-lg border border-line p-1">
+          {(["image", "ela"] as const).map((entry) => (
+            <button key={entry} type="button" aria-pressed={view === entry} onClick={() => setView(entry)}
+              className={`min-h-9 rounded-md px-3 ${view === entry ? "bg-raised font-semibold" : "text-soft"}`}>
+              {entry === "image" ? "Image" : "Error levels"}
+            </button>
+          ))}
+        </div>
+      )}
+      <img src={source} alt={view === "ela" ? `Error level picture of ${file.name}` : file.name}
+        className="max-h-[28rem] w-auto max-w-full rounded-lg border border-line bg-panel" />
+      <figcaption className="mt-2 max-w-[62ch] text-soft">
+        {view === "ela"
+          ? "Brighter areas changed more when saved again. Compare similar surfaces: edges and text are always bright."
+          : `${file.format}, ${file.size < 1e6 ? `${Math.max(1, Math.round(file.size / 1e3))} KB` : `${(file.size / 1e6).toFixed(1)} MB`}. Shown upright, as cameras record it.`}
+      </figcaption>
+    </figure>
+  );
+}
+
 function ConclusionRow({ entry }: { entry: Conclusion }) {
   return (
     <li className="py-4">
@@ -246,8 +289,8 @@ function ConclusionRow({ entry }: { entry: Conclusion }) {
 }
 
 function Findings({ item }: { item: Investigation }) {
-  const targets = [...new Set(item.tasks.map((task) => task.target))];
-  const targetOf = new Map(item.tasks.map((task) => [task.id, task.target]));
+  const targets = [...new Set(item.tasks.map((task) => task.label))];
+  const targetOf = new Map(item.tasks.map((task) => [task.id, task.label]));
   return (
     <section aria-labelledby="findings" className="min-w-0">
       <h2 id="findings" className="text-2xl font-bold tracking-tight">Findings</h2>
@@ -264,6 +307,7 @@ function Findings({ item }: { item: Investigation }) {
         return (
           <section key={target} className="mt-6">
             <h3 className="text-lg font-bold break-words">{target}</h3>
+            {item.files.filter((file) => file.name === target && file.kind === "image").map((file) => <ImagePanel key={file.id} file={file} />)}
             <ul className="mt-2 divide-y divide-line border-y border-line">
               {found.map((entry) => <Finding key={entry.id} entry={entry} />)}
             </ul>
@@ -335,7 +379,7 @@ function Steps({ tasks }: { tasks: Task[] }) {
               <Icon className={`mt-0.5 size-5 shrink-0 ${taskColor[task.status]}`} aria-hidden="true" />
               <div className="min-w-0">
                 <p className="font-semibold leading-snug">{task.title}</p>
-                <p className="text-soft break-words">{task.target}</p>
+                <p className="text-soft break-words">{task.label}</p>
                 <p className={task.status === "failed" ? "text-bad" : "text-soft"}>
                   {task.message ?? taskLabel[task.status]}
                 </p>

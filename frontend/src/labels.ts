@@ -30,6 +30,16 @@ export const topicLabel: Record<string, string> = {
   network: "Network and provider",
   location: "Estimated region",
   reputation: "Reports of misuse",
+  file: "File details",
+  metadata: "Location data in the file",
+  content: "Content",
+  mentions: "Mentioned addresses",
+  dates: "Dates in the text",
+  names: "Names",
+  style: "Writing style",
+  text: "Text in the image",
+  checks: "Signs of editing",
+  visual: "What the image shows",
 };
 
 export const natureLabel: Record<Evidence["nature"], [string, string]> = {

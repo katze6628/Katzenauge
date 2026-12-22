@@ -1,7 +1,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
-import { api, useAIStatus, useSettings, type Advice, type Investigation, type Limits, type Plan, type Scope } from "../api";
+import { FilePicker } from "../components/FilePicker";
+import { api, useAIStatus, type FileInfo, useSettings, type Advice, type Investigation, type Limits, type Plan, type Scope } from "../api";
 import { Advanced, Button, Field, inputClass, Page, Problem } from "../components/ui";
 
 const limitFields: [keyof Limits, string, string, number][] = [
@@ -47,7 +48,9 @@ export function NewInvestigation() {
   const navigate = useNavigate();
   const client = useQueryClient();
   const settings = useSettings();
-  const given = (location.state as { start?: string } | null)?.start ?? "";
+  const state = location.state as { start?: string; files?: FileInfo[] } | null;
+  const given = state?.start ?? "";
+  const [files, setFiles] = useState<FileInfo[]>(state?.files ?? []);
   const [name, setName] = useState("");
   const [objective, setObjective] = useState("");
   const [points, setPoints] = useState(given);
@@ -57,17 +60,18 @@ export function NewInvestigation() {
   const [reviewing, setReviewing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const list = points.split(/[\s,;]+/).filter(Boolean);
+  const fileIds = files.map((file) => file.id);
   const effective = settings.data && { ...settings.data.research, ...limits };
 
   const ai = useAIStatus().data;
   const ready = ai?.state === "ready";
   const advice = useMutation({
-    mutationFn: () => api<Advice>("/plan/advice", "POST", { starting_points: list, scope, objective }),
+    mutationFn: () => api<Advice>("/plan/advice", "POST", { starting_points: list, files: fileIds, scope, objective }),
   });
   const askAdvice = advice.mutate;
 
   const plan = useMutation({
-    mutationFn: () => api<Plan>("/plan", "POST", { starting_points: list, scope }),
+    mutationFn: () => api<Plan>("/plan", "POST", { starting_points: list, files: fileIds, scope }),
     onSuccess: (result) => {
       const usable = result.problems.length === 0 && result.targets.length > 0;
       setSkipped([]);
@@ -78,7 +82,7 @@ export function NewInvestigation() {
   });
   const create = useMutation({
     mutationFn: () => api<Investigation>("/investigations", "POST", {
-      name, objective, starting_points: list, scope, skipped_steps: skipped, limits: effective,
+      name, objective, starting_points: list, files: fileIds, scope, skipped_steps: skipped, limits: effective,
     }),
     onSuccess: (created) => {
       client.setQueryData(["investigation", created.id], created);
@@ -89,7 +93,8 @@ export function NewInvestigation() {
   useEffect(() => { if (reviewing) heading.current?.focus(); }, [reviewing]);
   // Someone who arrives with a starting point has already said what to look for.
   const planNow = plan.mutate;
-  useEffect(() => { if (given) planNow(); }, [given, planNow]);
+  const arrivedWith = Boolean(given || state?.files?.length);
+  useEffect(() => { if (arrivedWith) planNow(); }, [arrivedWith, planNow]);
 
   if (reviewing && plan.data) {
     // Follow-up steps count as well, but alone they would never start.
@@ -105,7 +110,7 @@ export function NewInvestigation() {
       <div>
         <h1 ref={heading} tabIndex={-1} className="text-3xl font-bold tracking-tight outline-none">Review the plan</h1>
         <p className="mt-2 max-w-[62ch] text-lg text-soft">
-          Nothing has been searched yet. Untick any step you do not want.
+          Nothing has run yet. Untick any step you do not want.
         </p>
         <AdviceBox advice={advice.data} pending={advice.isPending} error={advice.error} skipped={skipped} onApply={setSkipped} />
         <div className="mt-8 space-y-10">
@@ -127,11 +132,13 @@ export function NewInvestigation() {
                       <span>
                         <span className="block font-semibold">{step.title}</span>
                         <span className="text-soft">
-                          {step.ready ? `Asks ${step.contacts}` : `Not available until you save a key for ${step.contacts}. `}
+                          {step.ready && `Asks ${step.contacts}`}
+                          {step.missing === "key" && <>Not available until you save a key for {step.contacts}. <Link to="/settings/sources" className="text-ink underline">Add a key</Link></>}
+                          {step.missing === "ai" && <>Needs your local AI. <Link to="/settings/ai" className="text-ink underline">Set up local AI</Link></>}
+                          {step.missing === "vision" && <>Needs an AI model that understands images. <Link to="/settings/ai" className="text-ink underline">Choose one</Link></>}
                           {suggestion(step.step) && step.ready && (
                             <span className="block text-ink">The AI suggests leaving this out: {suggestion(step.step)}</span>
                           )}
-                          {!step.ready && <Link to="/settings/sources" className="text-ink underline">Add a key</Link>}
                         </span>
                       </span>
                     </label>
@@ -160,7 +167,7 @@ export function NewInvestigation() {
           )}
         </fieldset>
         <p className="mt-6 max-w-[62ch] text-soft">
-          The services named here learn which domain or address you look up. Your objective and results stay on this computer.
+          The services named here learn which domain or address you look up. Your files, objective and results stay on this computer.
         </p>
         <Problem error={create.error} />
         <div className="mt-6 flex flex-wrap gap-3">
@@ -174,16 +181,21 @@ export function NewInvestigation() {
   const submit = (event: FormEvent) => { event.preventDefault(); plan.mutate(); };
   const problems = plan.data?.problems ?? [];
   return (
-    <Page title="New investigation" intro="Say where to start. You see every step before anything is searched.">
+    <Page title="New investigation" intro="Say where to start, or add files. You see every step before anything runs.">
       <form onSubmit={submit} className="max-w-2xl space-y-7">
         <div>
           <label htmlFor="points" className="font-semibold">Where should the search start?</label>
           <p id="points-help" className="text-soft">Domains, web addresses or IP addresses. Put each on its own line.</p>
-          <textarea id="points" required rows={3} value={points} autoCapitalize="none" spellCheck={false}
+          <textarea id="points" required={files.length === 0} rows={3} value={points} autoCapitalize="none" spellCheck={false}
             aria-describedby="points-help" aria-invalid={problems.length > 0} placeholder="example.com"
             onChange={(event) => { setPoints(event.target.value); plan.reset(); }}
             className={`${inputClass} mt-2 py-2.5`} />
           {problems.map((problem) => <Problem key={problem.text} error={new Error(`${problem.text}: ${problem.message}`)} />)}
+        </div>
+        <div>
+          <p className="font-semibold">Files <span className="font-normal text-soft">Optional</span></p>
+          <p className="mb-2 text-soft">Documents (PDF, Word, text, HTML) and images (JPEG, PNG, WebP, TIFF, GIF, BMP), up to 100 MB each.</p>
+          <FilePicker files={files} onChange={(next) => { setFiles(next); plan.reset(); }} />
         </div>
         <div>
           <label htmlFor="objective" className="font-semibold">What do you want to find out? <span className="font-normal text-soft">Optional</span></label>
@@ -221,7 +233,7 @@ export function NewInvestigation() {
           </Advanced>
         )}
         <Problem error={plan.error} />
-        <Button tone="main" type="submit" disabled={plan.isPending || list.length === 0}>Review the plan</Button>
+        <Button tone="main" type="submit" disabled={plan.isPending || (list.length === 0 && files.length === 0)}>Review the plan</Button>
       </form>
     </Page>
   );

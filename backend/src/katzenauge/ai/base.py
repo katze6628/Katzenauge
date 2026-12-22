@@ -56,6 +56,7 @@ class AIProvider(Protocol):
         context_tokens: int,
         timeout_seconds: float,
         max_tokens: int = 1024,
+        image: bytes | None = None,
     ) -> ChatResult: ...
 
     async def placement(self, model: str) -> Placement | None: ...
