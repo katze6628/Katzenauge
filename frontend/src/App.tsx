@@ -22,6 +22,8 @@ export function App() {
         <Route path="domains" element={<TypePage key="domain" type="domain" />} />
         <Route path="images" element={<TypePage key="image" type="image" />} />
         <Route path="documents" element={<TypePage key="document" type="document" />} />
+        <Route path="web" element={<TypePage key="search" type="search" />} />
+        <Route path="usernames" element={<TypePage key="username" type="username" />} />
         <Route path="network" element={<TypePage key="ip" type="ip" />} />
         <Route path="settings/:section?" element={<SettingsPage />} />
         {destinations.filter((entry) => entry.planned).map((entry) => (

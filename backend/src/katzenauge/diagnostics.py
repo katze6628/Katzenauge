@@ -14,6 +14,7 @@ from .ai.service import AIStatus
 from .config import Config
 from .db import Database
 from .report import pdf
+from .settings_store import SourceSettings
 
 GIB = 1024**3
 
@@ -85,7 +86,7 @@ async def _exiftool() -> Check:
         id="exiftool",
         label="Photo details (ExifTool)",
         status="attention",
-        message="Not installed. It will be needed to read information stored inside photos.",
+        message="Not installed, so only common photo details are read.",
         fix="sudo apt install libimage-exiftool-perl",
     )
 
@@ -106,7 +107,7 @@ async def _tesseract() -> Check:
             id="tesseract",
             label=label,
             status="attention",
-            message="Not installed. It will be needed to read text inside images.",
+            message="Not installed, so text in images and scanned PDFs is not read.",
             fix="sudo apt install tesseract-ocr tesseract-ocr-eng tesseract-ocr-deu",
         )
     languages = [x for x in listing.splitlines()[1:] if x.strip() and x.strip() != "osd"]
@@ -160,7 +161,26 @@ def _ai(status: AIStatus) -> Check:
     return Check(id="ai", label="Local AI", status=level, message=status.message)
 
 
-async def run_checks(config: Config, db: Database, ai: AIStatus) -> list[Check]:
+def search_check(keys: SourceSettings) -> Check:
+    label = "Web search"
+    if keys.searxng_url:
+        return Check(
+            id="search", label=label, status="ok", message=f"Uses your SearXNG at {keys.searxng_url}."
+        )
+    if keys.brave_key:
+        return Check(id="search", label=label, status="ok", message="Uses Brave Search with your key.")
+    return Check(
+        id="search",
+        label=label,
+        status="attention",
+        message="Not set up, so web searches are not available.",
+        fix="Add your SearXNG address or a Brave Search key under Settings, Outside services.",
+    )
+
+
+async def run_checks(
+    config: Config, db: Database, ai: AIStatus, keys: SourceSettings | None = None
+) -> list[Check]:
     database, exiftool, tesseract = await asyncio.gather(_database(db), _exiftool(), _tesseract())
     python = Check(
         id="python",
@@ -168,4 +188,14 @@ async def run_checks(config: Config, db: Database, ai: AIStatus) -> list[Check]:
         status="ok",
         message=f"Version {'.'.join(map(str, sys.version_info[:3]))}.",
     )
-    return [_ai(ai), graphics_check(), database, _disk(config), _pdf(), exiftool, tesseract, python]
+    return [
+        _ai(ai),
+        search_check(keys or SourceSettings()),
+        graphics_check(),
+        database,
+        _disk(config),
+        _pdf(),
+        exiftool,
+        tesseract,
+        python,
+    ]

@@ -29,6 +29,9 @@ export function Investigations() {
 const pages: Record<Target["type"], { title: string; module: string; label: string; placeholder: string }> = {
   domain: { title: "Domains", module: "domains", label: "Domain or web address", placeholder: "example.com" },
   ip: { title: "IP addresses", module: "network", label: "IP address", placeholder: "93.184.216.34" },
+  search: { title: "Websites", module: "web", label: "Search phrase or web address", placeholder: "annual report acme" },
+  username: { title: "Usernames", module: "usernames", label: "Username", placeholder: "@name" },
+  page: { title: "Websites", module: "web", label: "", placeholder: "" },
   image: { title: "Images", module: "images", label: "Images", placeholder: "" },
   document: { title: "Documents", module: "documents", label: "Documents", placeholder: "" },
 };
@@ -43,10 +46,13 @@ export function TypePage({ type }: { type: Target["type"] }) {
   const forFiles = type === "image" || type === "document";
   const module = useModules().data?.find((entry) => entry.id === page.module);
   const { data, error } = useInvestigations();
-  const mine = data?.filter((item) => item.starting_points.some((point) => point.type === type)) ?? [];
+  const mine = data?.filter((item) => item.starting_points.some((point) => point.type === type || (type === "search" && point.type === "page"))) ?? [];
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    navigate("/new", { state: { start: value.trim() } });
+    const text = value.trim();
+    const start = type === "username" ? `@${text.replace(/^@/, "")}`
+      : type === "search" && !/^https?:\/\//i.test(text) && !text.includes(" ") ? `"${text}"` : text;
+    navigate("/new", { state: { start } });
   };
   return (
     <Page title={page.title} intro={module?.summary}>
@@ -67,6 +73,12 @@ export function TypePage({ type }: { type: Target["type"] }) {
           <Button tone="main" type="submit"><Search className="size-5" aria-hidden="true" />Plan the search</Button>
         </div>
       </form>
+      )}
+      {type === "username" && (
+        <p className="mt-6 max-w-[62ch] border-l-4 border-amber pl-4">
+          For your own accounts, authorized work or accounts of organizations. The same name on two sites can belong to
+          two different people, so Katzenauge never treats a match as proof.
+        </p>
       )}
       {type === "image" && (
         <p className="mt-6 max-w-[62ch] border-l-4 border-amber pl-4">

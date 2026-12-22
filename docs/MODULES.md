@@ -6,7 +6,8 @@
 | IP addresses | Working |
 | Documents | Working |
 | Images | Working |
-| Websites, usernames | Stage 5 |
+| Websites | Working |
+| Usernames | Working |
 
 ## Steps
 
@@ -27,6 +28,13 @@
 | `image.text` | Tesseract: text in the image | yes | |
 | `image.checks` | Rules: editing software, dates, embedded preview, error level picture | | |
 | `image.describe` | A local model that understands images | | needs an image model |
+
+| `web.search` | Your SearXNG or Brave Search, first 3 results read | yes | search |
+| `web.documents` | The same, for PDF documents | | search |
+| `web.page` | The website itself, if robots.txt allows | yes | |
+| `username.accounts` | GitHub, GitLab, Keybase, Hacker News, DEV, Docker Hub, Lichess, Chess.com | yes | |
+| `username.variants` | Spelling rules, not looked up | | |
+| `username.mentions` | Your search service, results not opened automatically | | search |
 
 ## Closing steps
 

@@ -32,6 +32,8 @@ EntityType = Literal[
     "email",
     "url",
     "coordinates",
+    "account",
+    "username",
 ]
 
 
@@ -71,6 +73,11 @@ class Finding(BaseModel):
         "text",
         "checks",
         "visual",
+        "page",
+        "links",
+        "search",
+        "accounts",
+        "variants",
     ]
     statement: str
     #: What this means for someone who has never seen this kind of data.

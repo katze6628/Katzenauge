@@ -12,6 +12,7 @@ from collections.abc import Awaitable, Callable
 from ipaddress import ip_address
 from typing import Any
 from urllib.parse import urlencode, urljoin, urlsplit
+from urllib.robotparser import RobotFileParser
 
 import dns.asyncresolver
 import dns.exception
@@ -25,7 +26,9 @@ from .identifiers import is_public
 USER_AGENT = f"Katzenauge/{__version__} (local research tool)"
 MAX_BYTES = 8_000_000
 MAX_REDIRECTS = 3
-MIN_INTERVAL = 0.5  # seconds between requests to the same service
+MIN_INTERVAL = 0.5
+ROBOT_NAME = "Katzenauge"
+PAGE_TYPES = "text/html, application/xhtml+xml, text/plain;q=0.8, application/pdf;q=0.8"  # seconds between requests to the same service
 
 
 class SourceError(Exception):
@@ -94,6 +97,56 @@ class GuardedClient:
         self._next_slot[host] = slot + MIN_INTERVAL
         await asyncio.sleep(slot - now)
 
+    async def robots_allow(self, url: str) -> bool:
+        """Follows robots.txt (RFC 9309). Unreachable rules mean no, missing rules mean yes."""
+        parts = urlsplit(url)
+        key = f"robots:{parts.netloc}"
+        saved = self._cache.get(key)
+        if saved is None or saved[0] < time.monotonic():
+            rules = RobotFileParser()
+            try:
+                status, _, body = await self._get(f"https://{parts.netloc}/robots.txt", None, "text/plain")
+            except SourceError:
+                status, body = 503, b""
+            if status == 200:
+                rules.parse(body.decode("utf-8", errors="replace").splitlines())
+            elif 400 <= status < 500:
+                rules.parse(["User-agent: *", "Disallow:"])
+            else:
+                rules.parse(["User-agent: *", "Disallow: /"])
+            saved = (time.monotonic() + 3600, rules)
+            self._cache[key] = saved
+        allowed: bool = saved[1].can_fetch(ROBOT_NAME, url)
+        return allowed
+
+    async def get_page(self, url: str) -> tuple[str, str, bytes]:
+        """A web page or file for reading. Returns the final address, its type and content."""
+        for _ in range(MAX_REDIRECTS + 1):
+            if not await self.robots_allow(url):
+                raise SourceError(
+                    f"{urlsplit(url).hostname} asks tools like Katzenauge not to read this page."
+                )
+            status, headers, body = await self._get(url, None, PAGE_TYPES)
+            if status in {301, 302, 303, 307, 308} and "location" in headers:
+                url = urljoin(url, headers["location"]).replace("http://", "https://", 1)
+                continue
+            break
+        else:
+            raise SourceError("The page kept redirecting.")
+        host = urlsplit(url).hostname
+        if status in {404, 410}:
+            raise NotFound(f"The page does not exist on {host} (anymore).")
+        if status in {401, 403}:
+            raise SourceError(
+                f"{host} only shows this page to signed-in or approved visitors, so it was not read."
+            )
+        if status == 429 or status >= 500:
+            raise SourceUnavailable(f"{host} could not deliver the page right now.")
+        if status != 200:
+            raise SourceError(f"{host} answered with an unexpected status ({status}).")
+        kind = headers.get("content-type", "").split(";")[0].strip().lower()
+        return url, kind, body
+
     async def get_json(
         self,
         url: str,
@@ -137,7 +190,12 @@ class GuardedClient:
             self._cache[url] = saved
         return saved[1]
 
-    async def _get(self, url: str, headers: dict[str, str] | None) -> tuple[int, httpx.Headers, bytes]:
+    async def _get(
+        self,
+        url: str,
+        headers: dict[str, str] | None,
+        accept: str = "application/rdap+json, application/json",
+    ) -> tuple[int, httpx.Headers, bytes]:
         parts = urlsplit(url)
         host = parts.hostname
         if parts.scheme != "https" or not host or parts.username:
@@ -153,7 +211,7 @@ class GuardedClient:
                 **(headers or {}),
                 "Host": host if port == 443 else f"{host}:{port}",
                 "User-Agent": USER_AGENT,
-                "Accept": "application/rdap+json, application/json",
+                "Accept": accept,
             },
             extensions={"sni_hostname": host},  # the certificate must still match the name
         )
@@ -193,6 +251,33 @@ class GuardedClient:
         except (OSError, TimeoutError) as exc:
             raise SourceUnavailable(f"{server} did not answer.") from exc
         return data.decode("utf-8", errors="replace")
+
+
+#: Replaced in tests.
+OWN_TRANSPORT: httpx.AsyncBaseTransport | None = None
+
+
+async def own_service_json(url: str, params: dict[str, str]) -> Any:
+    """Ask a service the user set up and named, such as their own SearXNG. It may be on their network."""
+    async with httpx.AsyncClient(
+        transport=OWN_TRANSPORT, trust_env=False, follow_redirects=False, timeout=30
+    ) as client:
+        try:
+            response = await client.get(
+                url, params=params, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}
+            )
+        except httpx.HTTPError as exc:
+            raise SourceUnavailable(f"Your search service at {urlsplit(url).netloc} did not answer.") from exc
+    if response.status_code == 403:
+        raise SourceError(
+            "Your SearXNG refuses JSON answers. Add json under search: formats: in its settings.yml."
+        )
+    if response.status_code != 200 or len(response.content) > MAX_BYTES:
+        raise SourceError(f"Your search service answered with status {response.status_code}.")
+    try:
+        return response.json()
+    except ValueError as exc:
+        raise SourceError("Your search service sent an answer that could not be read.") from exc
 
 
 class DnsClient:

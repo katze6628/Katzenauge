@@ -60,6 +60,8 @@ class AdviceRequest(PlanRequest):
 
 
 class CreateRequest(PlanRequest):
+    #: Required when usernames are looked up.
+    purpose: Literal["own", "authorized", "organization"] | None = None
     name: str = Field(default="", max_length=120)
     objective: str = Field(default="", max_length=2000)
     skipped_steps: list[str] = Field(default=[], max_length=50)
@@ -76,6 +78,11 @@ class RecentEvidence(BaseModel):
 
 def evidence_id(number: int) -> str:
     return f"E-{number:03}"
+
+
+def shown(kind: str, value: str) -> str:
+    """How a target is written for people."""
+    return f"@{value}" if kind == "username" else f"“{value}”" if kind == "search" else value
 
 
 def _step(name: str) -> Step | InternalStep:
@@ -113,6 +120,11 @@ async def load_detail(svc: Svc, identifier: str) -> Detail:
     entities = {e.id: EntityOut.model_validate(e) for e in item.entities}
     numbers = {e.id: evidence_id(e.number) for e in item.evidence}
     labels = {f.id: f.name for f in item.files}
+    labels |= {
+        t.target: shown(t.target_type, t.target)
+        for t in item.tasks
+        if t.target_type in ("username", "search")
+    }
 
     def relation(row: Relation) -> RelationOut:
         return RelationOut(
@@ -226,8 +238,19 @@ async def create(request: CreateRequest, svc: Svc) -> Detail:
         first = problems[0] if problems else None
         message = f"{first.text}: {first.message}" if first else "Enter at least one starting point."
         raise HTTPException(422, {"code": "invalid_starting_point", "message": message})
+    if any(t.type == "username" for t in targets) and request.purpose is None:
+        raise HTTPException(
+            422,
+            {
+                "code": "purpose_required",
+                "message": "Say why you look up these usernames. Katzenauge is for your own accounts, authorized work "
+                "and accounts of organizations.",
+            },
+        )
     labels = {f.id: f.name for f in files}
-    name = request.name.strip() or ", ".join(labels.get(t.value, t.value) for t in targets)[:120]
+    name = (
+        request.name.strip() or ", ".join(labels.get(t.value, shown(t.type, t.value)) for t in targets)[:120]
+    )
     try:
         identifier = await svc.engine.create(
             name=name,
@@ -235,6 +258,7 @@ async def create(request: CreateRequest, svc: Svc) -> Detail:
             targets=targets,
             scope=request.scope,
             skipped=request.skipped_steps,
+            purpose=request.purpose if any(t.type == "username" for t in targets) else None,
             limits=request.limits or (await svc.settings.load()).research,
         )
     except NotPossible as exc:

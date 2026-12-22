@@ -39,7 +39,7 @@ export function SettingsPage() {
             ))}
           </ul>
           <p className="mt-4 hidden px-3 text-sm text-soft md:block">
-            Web search will appear here with the features that use it.
+            The connection graph arrives in stage 6.
           </p>
         </nav>
         <div className="min-w-0">
@@ -244,12 +244,15 @@ function Sources({ settings }: { settings: AllSettings }) {
   return (
     <>
       <Heading title="Outside services">
-        Most lookups need no key. These services accept one. Keys are stored on this computer and sent
+        Most lookups need no key. Web search needs your own SearXNG or a Brave key. Keys are stored on this computer and sent
         only to the service they belong to.
       </Heading>
       <div className="divide-y divide-line border-y border-line">
         <KeyForm name="abuseipdb_key" label="AbuseIPDB" saved={settings.sources.abuseipdb_key}
           help="Shows whether an IP address was reported for misuse. Needs a key from abuseipdb.com, which offers free accounts." />
+        <SearchAddress current={settings.sources.searxng_url} />
+        <KeyForm name="brave_key" label="Brave Search" saved={settings.sources.brave_key}
+          help="Another way to search the web, if you have no SearXNG. Needs a key from brave.com/search/api. Searches then go to Brave." />
         <KeyForm name="certspotter_key" label="Cert Spotter" saved={settings.sources.certspotter_key}
           help="Finds subdomains in public certificates. Works without a key for occasional personal use. A key from sslmate.com allows more searches." />
       </div>
@@ -281,6 +284,26 @@ function Reports({ settings }: { settings: AllSettings }) {
       </div>
       <Problem error={save.error} />
     </>
+  );
+}
+
+function SearchAddress({ current }: { current: string | null }) {
+  const save = useSaveSettings("sources");
+  const [value, setValue] = useState(current ?? "");
+  return (
+    <form className="py-5" onSubmit={(event) => { event.preventDefault(); save.mutate({ searxng_url: value.trim() || null }); }}>
+      <label htmlFor="searxng" className="font-semibold">Your SearXNG</label>
+      <p id="searxng-help" className="max-w-[62ch] text-soft">
+        Web searches go through your own SearXNG server, which may run on this computer or in your network. Its settings
+        must allow JSON answers. Leave empty to turn it off.
+      </p>
+      <div className="mt-3 flex flex-wrap gap-3">
+        <input id="searxng" value={value} placeholder="http://127.0.0.1:8888" spellCheck={false} aria-describedby="searxng-help"
+          onChange={(event) => setValue(event.target.value)} className={`${inputClass} max-w-sm`} />
+        <Button type="submit" disabled={value.trim() === (current ?? "") || save.isPending}>Save address</Button>
+      </div>
+      <Problem error={save.error} />
+    </form>
   );
 }
 

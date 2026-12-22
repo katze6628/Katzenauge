@@ -5,7 +5,7 @@ import { useEffect } from "react";
 export type Theme = "dark" | "light" | "system";
 
 export interface Limits { max_minutes: number; max_sources: number; max_tasks: number; max_depth: number }
-export type SourceKey = "abuseipdb_key" | "certspotter_key";
+export type SourceKey = "abuseipdb_key" | "certspotter_key" | "brave_key";
 
 export interface Settings {
   appearance: { theme: Theme };
@@ -19,7 +19,7 @@ export interface Settings {
   };
   research: Limits;
   /** True when a key is saved. The key itself is never sent to the browser. */
-  sources: Record<SourceKey, boolean>;
+  sources: Record<SourceKey, boolean> & { searxng_url: string | null };
   export: { paper: "A4" | "Letter"; include_source_text: boolean };
   privacy: { activity_retention_days: number };
   logging: { level: "DEBUG" | "INFO" | "WARNING" | "ERROR" };
@@ -75,7 +75,8 @@ export interface Storage { data_dir: string; database_bytes: number; log_file: s
 export interface Activity { id: number; at: string; action: string; detail: Record<string, unknown> }
 
 export type Scope = "quick" | "full";
-export interface Target { type: "domain" | "ip" | "document" | "image"; value: string }
+export interface Target { type: "domain" | "ip" | "document" | "image" | "page" | "search" | "username"; value: string }
+export type Purpose = "own" | "authorized" | "organization";
 
 export interface FileInfo {
   id: string;
@@ -169,6 +170,7 @@ export interface Evidence {
 export interface Relation { source: Entity; type: string; target: Entity; evidence: string }
 
 export interface Investigation extends Summary {
+  purpose: Purpose | null;
   scope: Scope;
   limits: Limits;
   active_seconds: number;
@@ -227,7 +229,7 @@ export async function api<T>(path: string, method = "GET", body?: unknown): Prom
 
 /** Keys are written as text (or null to remove them) but read back as true or false. */
 export type SettingsChange<S extends keyof Settings> =
-  S extends "sources" ? Partial<Record<SourceKey, string | null>> : Partial<Settings[S]>;
+  S extends "sources" ? Partial<Record<SourceKey | "searxng_url", string | null>> : Partial<Settings[S]>;
 
 export const createQueryClient = () =>
   new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 5_000 } } });

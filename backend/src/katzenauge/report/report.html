@@ -51,6 +51,7 @@ pre { font: 8.5pt/1.45 "Schibsted", "Noto Sans", sans-serif; white-space: pre-wr
 
 <h2>Scope</h2>
 <p>Starting points: {{ r.starting | join(", ") }}. {{ "Every available step was planned." if r.item.scope == "full" else "Only the quick steps were planned." }}</p>
+{% if r.item.purpose %}<p>Usernames were looked up {{ {"own": "for the user's own accounts", "authorized": "for authorized work", "organization": "for accounts of organizations"}[r.item.purpose] }}, as the user stated.</p>{% endif %}
 <p>Limits: {{ r.item.limits.max_minutes }} minutes, {{ r.item.limits.max_sources }} sources, {{ r.item.limits.max_tasks }} steps, depth {{ r.item.limits.max_depth }}.</p>
 
 <h2>Methodology</h2>
@@ -88,7 +89,7 @@ pre { font: 8.5pt/1.45 "Schibsted", "Noto Sans", sans-serif; white-space: pre-wr
 {% endif %}
 
 {% if r.connections %}
-<h3>Connections between files</h3>
+<h3>Connections between files and pages</h3>
 <ul>{% for x in r.connections %}<li>{{ x.title }}. {{ x.explanation }} {{ cite(x.evidence) }}</li>{% endfor %}</ul>
 {% endif %}
 

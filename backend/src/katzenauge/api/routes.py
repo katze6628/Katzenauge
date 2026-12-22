@@ -95,8 +95,9 @@ async def ai_test(svc: Svc) -> AITestResult:
 
 @router.get("/diagnostics", summary="Checks of this computer")
 async def diagnostics(svc: Svc) -> list[Check]:
-    status = await svc.ai.status((await svc.settings.load()).ai)
-    return await run_checks(svc.config, svc.db, status)
+    settings = await svc.settings.load()
+    status = await svc.ai.status(settings.ai)
+    return await run_checks(svc.config, svc.db, status, settings.sources)
 
 
 @router.get("/storage", summary="Where data is kept")

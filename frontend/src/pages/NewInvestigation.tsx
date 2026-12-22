@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { FilePicker } from "../components/FilePicker";
-import { api, useAIStatus, type FileInfo, useSettings, type Advice, type Investigation, type Limits, type Plan, type Scope } from "../api";
+import { api, useAIStatus, type FileInfo, type Purpose, useSettings, type Advice, type Investigation, type Limits, type Plan, type Scope } from "../api";
 import { Advanced, Button, Field, inputClass, Page, Problem } from "../components/ui";
 
 const limitFields: [keyof Limits, string, string, number][] = [
@@ -11,6 +11,12 @@ const limitFields: [keyof Limits, string, string, number][] = [
   ["max_tasks", "Steps", "Individual lookups.", 1000],
   ["max_depth", "Depth", "1 examines only your starting points.", 10],
 ];
+
+function groupTitle(type: string, targets: string[]) {
+  if (type === "username") return targets.map((name) => `@${name}`).join(", ");
+  if (type === "search") return targets.map((phrase) => `Search for “${phrase}”`).join(", ");
+  return targets.join(", ");
+}
 
 const aiSteps: [string, string, string][] = [
   ["research.follow_up", "Look further if it helps", "The AI may pick up to three discovered domains or addresses per round. The same steps then run for them, within your limits."],
@@ -57,9 +63,12 @@ export function NewInvestigation() {
   const [scope, setScope] = useState<Scope>("full");
   const [limits, setLimits] = useState<Partial<Limits>>({});
   const [skipped, setSkipped] = useState<string[]>([]);
+  const [purpose, setPurpose] = useState<Purpose | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const list = points.split(/[\s,;]+/).filter(Boolean);
+  // One starting point per line. Phrases may contain spaces, so only lines separate them.
+  const list = points.split("\n").map((line) => line.trim()).filter(Boolean);
+  const usernames = list.some((line) => line.startsWith("@"));
   const fileIds = files.map((file) => file.id);
   const effective = settings.data && { ...settings.data.research, ...limits };
 
@@ -82,7 +91,7 @@ export function NewInvestigation() {
   });
   const create = useMutation({
     mutationFn: () => api<Investigation>("/investigations", "POST", {
-      name, objective, starting_points: list, files: fileIds, scope, skipped_steps: skipped, limits: effective,
+      name, objective, starting_points: list, files: fileIds, scope, purpose: usernames ? purpose : null, skipped_steps: skipped, limits: effective,
     }),
     onSuccess: (created) => {
       client.setQueryData(["investigation", created.id], created);
@@ -117,10 +126,16 @@ export function NewInvestigation() {
           {groups.map((group) => (
             <fieldset key={`${group.target_type}${group.follow_up}`}>
               <legend className="text-xl font-bold break-words">
-                {group.follow_up ? "Then, for the addresses found" : group.targets.join(", ")}
+                {group.follow_up
+                  ? group.target_type === "page" ? "Then, for the pages found" : "Then, for the addresses found"
+                  : groupTitle(group.target_type, group.targets)}
               </legend>
               {group.follow_up && (
-                <p className="mt-1 text-soft">Up to four internet addresses behind each domain are examined as well.</p>
+                <p className="mt-1 text-soft">
+                  {group.target_type === "page"
+                    ? "The first three results of each search are read, if the site allows it."
+                    : "Up to four internet addresses behind each domain are examined as well."}
+                </p>
               )}
               <ul className="mt-3 divide-y divide-line border-y border-line">
                 {group.steps.map((step) => (
@@ -169,9 +184,26 @@ export function NewInvestigation() {
         <p className="mt-6 max-w-[62ch] text-soft">
           The services named here learn which domain or address you look up. Your files, objective and results stay on this computer.
         </p>
+        {usernames && (
+          <fieldset className="mt-8 max-w-2xl rounded-2xl bg-panel p-5">
+            <legend className="sr-only">Why do you look up these usernames?</legend>
+            <p className="font-bold">Why do you look up these usernames?</p>
+            <p className="mt-1 text-soft">Katzenauge does this only for these purposes. Your answer is recorded with the investigation.</p>
+            {([
+              ["own", "They are my own accounts"],
+              ["authorized", "Authorized work, such as a security check with permission"],
+              ["organization", "They belong to an organization, such as a company or project"],
+            ] as const).map(([value, label]) => (
+              <label key={value} className="flex min-h-11 cursor-pointer items-center gap-4">
+                <input type="radio" name="purpose" checked={purpose === value} onChange={() => setPurpose(value)} className="size-5 accent-amber" />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+        )}
         <Problem error={create.error} />
         <div className="mt-6 flex flex-wrap gap-3">
-          <Button tone="main" disabled={chosen === 0 || create.isPending} onClick={() => create.mutate()}>Start investigation</Button>
+          <Button tone="main" disabled={chosen === 0 || create.isPending || (usernames && !purpose)} onClick={() => create.mutate()}>Start investigation</Button>
           <Button disabled={create.isPending} onClick={() => setReviewing(false)}>Back to the description</Button>
         </div>
       </div>
@@ -185,9 +217,11 @@ export function NewInvestigation() {
       <form onSubmit={submit} className="max-w-2xl space-y-7">
         <div>
           <label htmlFor="points" className="font-semibold">Where should the search start?</label>
-          <p id="points-help" className="text-soft">Domains, web addresses or IP addresses. Put each on its own line.</p>
+          <p id="points-help" className="text-soft">
+            One per line: a domain, web address or IP address, @username, or words to search for.
+          </p>
           <textarea id="points" required={files.length === 0} rows={3} value={points} autoCapitalize="none" spellCheck={false}
-            aria-describedby="points-help" aria-invalid={problems.length > 0} placeholder="example.com"
+            aria-describedby="points-help" aria-invalid={problems.length > 0} placeholder={"example.com\n@username\nannual report acme"}
             onChange={(event) => { setPoints(event.target.value); plan.reset(); }}
             className={`${inputClass} mt-2 py-2.5`} />
           {problems.map((problem) => <Problem key={problem.text} error={new Error(`${problem.text}: ${problem.message}`)} />)}

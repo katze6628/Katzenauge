@@ -2,15 +2,18 @@
 
 from ..identifiers import Identifier
 from ..settings_store import SourceSettings
-from . import documents, domains, images, network
+from . import accounts, documents, domains, images, network, web
 from .base import Step
 
 STEPS: dict[str, Step] = {
-    step.id: step for step in [*domains.STEPS, *network.STEPS, *documents.STEPS, *images.STEPS]
+    step.id: step
+    for step in [*domains.STEPS, *network.STEPS, *documents.STEPS, *images.STEPS, *web.STEPS, *accounts.STEPS]
 }
 
 
 def has_key(step: Step, keys: SourceSettings) -> bool:
+    if step.needs_key == "search":
+        return bool(keys.searxng_url or keys.brave_key)
     return step.needs_key is None or bool(getattr(keys, step.needs_key))
 
 

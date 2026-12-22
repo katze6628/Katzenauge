@@ -25,6 +25,8 @@ class Investigation(Base):
     status: Mapped[str] = mapped_column(String(20), index=True)
     note: Mapped[str | None] = mapped_column(Text)
     use_ai: Mapped[bool] = mapped_column(default=False)
+    #: Why usernames are looked up, as the user stated it: own, authorized or organization.
+    purpose: Mapped[str | None] = mapped_column(String(20))
     ai_model: Mapped[str | None] = mapped_column(String(200))
     #: Side notes of the AI analysis, such as open questions.
     analysis: Mapped[dict[str, Any] | None] = mapped_column(JSON)

@@ -22,7 +22,7 @@ beforeEach(() => {
       appearance: { theme: "dark" },
       ai: { base_url: "http://127.0.0.1:11434", model: null, temperature: 0.2, context_tokens: 8192, timeout_seconds: 180, vision: "auto" },
       research: { max_minutes: 30, max_sources: 60, max_tasks: 80, max_depth: 3 },
-      sources: { abuseipdb_key: false, certspotter_key: false },
+      sources: { abuseipdb_key: false, certspotter_key: false, brave_key: false, searxng_url: null },
       export: { paper: "A4", include_source_text: true },
       privacy: { activity_retention_days: 90 }, logging: { level: "INFO" },
     },
@@ -222,4 +222,21 @@ test("files are uploaded first and go into the plan request", async () => {
   await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
   expect(await screen.findByText(/Needs an AI model that understands images/)).toBeTruthy();
   expect(sent[0]?.body).toMatchObject({ starting_points: [], files: ["f".repeat(32)] });
+});
+
+test("looking up a username needs a stated purpose", async () => {
+  replies["POST /plan"] = { targets: [{ type: "username", value: "octo" }], problems: [], groups: [
+    { target_type: "username", targets: ["octo"], follow_up: false, steps: [
+      { step: "username.accounts", title: "Look for public accounts", contacts: "8 sites", ready: true, missing: null }] }] };
+  replies["POST /investigations"] = investigation;
+  replies["/investigations/abc"] = investigation;
+  open("/new");
+  await userEvent.type(screen.getByLabelText(/Where should the search start/), "@octo");
+  await userEvent.click(screen.getByRole("button", { name: "Review the plan" }));
+  await screen.findByRole("heading", { name: "@octo" }).catch(() => screen.findByText("@octo"));
+  const startButton = screen.getByRole<HTMLButtonElement>("button", { name: "Start investigation" });
+  expect(startButton.disabled).toBe(true);
+  await userEvent.click(screen.getByRole("radio", { name: /my own accounts/ }));
+  await userEvent.click(startButton);
+  expect(sent.at(-1)?.body).toMatchObject({ starting_points: ["@octo"], purpose: "own" });
 });

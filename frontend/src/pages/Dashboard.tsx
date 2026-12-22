@@ -66,7 +66,7 @@ export function Dashboard() {
         <section aria-labelledby="modules-heading">
           <h2 id="modules-heading" className="text-xl font-bold">What you can investigate</h2>
           <p className="mt-1 text-soft">
-            This is stage 4 of 7. The rest arrives in the stages shown.
+            This is stage 5 of 7. The rest arrives in the stages shown.
           </p>
           {modules.isPending && <Loading />}
           <Problem error={modules.error} />

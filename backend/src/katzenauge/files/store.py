@@ -17,7 +17,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, select
 
 from ..db import Database, utcnow
-from ..models import StoredFile, investigation_files
+from ..models import StoredFile, Task, investigation_files
 
 MAX_BYTES = 100 * 1024 * 1024
 Kind = Literal["document", "image"]
@@ -162,6 +162,32 @@ class FileStore:
             sha256=row.sha256,
             views=views,
         )
+
+    def page_path(self, url: str) -> Path:
+        """Where the text of a web page is kept, for comparing pages."""
+        return self.folder.parent / "pages" / f"{hashlib.sha256(url.encode()).hexdigest()}.txt"
+
+    def save_page(self, url: str, text: str) -> None:
+        path = self.page_path(url)
+        path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        path.write_text(text, encoding="utf-8")
+        path.chmod(0o600)
+
+    def page_text(self, url: str) -> str:
+        path = self.page_path(url)
+        return path.read_text(encoding="utf-8") if path.exists() else ""
+
+    async def prune_pages(self) -> None:
+        """Remove saved page texts that no investigation refers to any more."""
+        folder = self.folder.parent / "pages"
+        if not folder.exists():
+            return
+        async with self._db.session() as session:
+            urls = set(await session.scalars(select(Task.target).where(Task.target_type == "page")))
+        keep = {self.page_path(url).name for url in urls}
+        for path in folder.iterdir():
+            if path.name not in keep:
+                path.unlink(missing_ok=True)
 
     async def release(self, identifiers: list[str]) -> None:
         """Remove these files if no investigation uses them any more."""

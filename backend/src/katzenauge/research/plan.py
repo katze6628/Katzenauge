@@ -92,8 +92,15 @@ def make_plan(
         groups.append(_group("ip", addresses, scope, keys, False, ai))
     if domains and not addresses and max_depth > 1:
         groups.append(_group("ip", [], scope, keys, True, ai))
+    for kind in ("page", "search", "username"):
+        values = [t.value for t in targets if t.type == kind]
+        if values:
+            groups.append(_group(kind, values, scope, keys, False, ai))
+    searches = any(t.type == "search" for t in targets)
+    if searches and "page" not in {t.type for t in targets} and max_depth > 1:
+        groups.append(_group("page", [], scope, keys, True, ai))
     for kind in ("document", "image"):
         names = [f.name for f in files or [] if f.kind == kind]
         if names:
-            groups.append(_group(kind, names, scope, keys, False, ai))
+            groups.append(_group(kind, names, scope, keys, False, ai))  # type: ignore[arg-type]
     return Plan(targets=targets, problems=problems, groups=groups)

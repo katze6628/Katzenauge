@@ -21,7 +21,9 @@ The complete machine-readable description is at `/api/openapi.json` while Katzen
 | `POST /api/v1/files?name=photo.jpg` | Upload one file as the raw request body, up to 100 MB |
 | `GET /api/v1/files/{id}/view/{view}` | `original`, `preview` or `ela` picture of an image |
 
-Plans and investigations take uploaded file ids in `files`, next to `starting_points`.
+Plans and investigations take uploaded file ids in `files`, next to `starting_points`. When a
+starting point is a username (`@name`), creating an investigation also needs `purpose`: `own`,
+`authorized` or `organization`.
 
 ### Investigations
 

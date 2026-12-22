@@ -69,6 +69,22 @@ an empty environment. A file that crashes the reader fails only its own step. St
 for the step that reads it (`Step.after`). Deleting an investigation deletes its files, unless another
 investigation uses them. Uploads that never became part of an investigation are deleted after a day.
 
+## Web pages and usernames
+
+Pages are read only over https, through the guarded client, and only where robots.txt allows it (RFC 9309:
+missing rules allow, unreachable rules forbid). Scripts are never run: the page is read as text. PDF
+pages go through the isolated file reader. A search reads its first three results automatically. A
+search for a username does not, so that pages about a person are opened only when the AI picks them.
+
+Usernames are looked up through the official public interfaces of eight sites. Location, employer and
+email address are left out even when a profile shows them. Looking up usernames requires a stated
+purpose (own accounts, authorized work, organization), which is stored with the investigation and in
+the activity record. Accounts are related only by rule: a shared website is a low-confidence idea, and
+a Keybase proof is a medium-confidence interpretation. A matching name alone relates nothing.
+
+Your SearXNG is the one service that may be on your own network, because you named it. It is contacted
+by a separate client that only ever asks that address.
+
 ## What the AI may and may not do
 
 The model has no tools and cannot start anything. It answers three questions in a fixed JSON form:

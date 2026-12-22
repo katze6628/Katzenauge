@@ -16,7 +16,7 @@ from ..modules.base import AIAccess, Reply
 from ..net import SourceError
 from ..settings_store import AISettings, SettingsStore
 from .analyst import Analyst, EvidenceView, _room
-from .compare import FoundLink, Item, compare, shared_infrastructure, shared_mentions
+from .compare import FoundLink, Item, compare, shared_accounts, shared_infrastructure, shared_mentions
 
 MAX_CANDIDATES = 40
 
@@ -108,8 +108,14 @@ class Evaluator:
             )
             for e in item.evidence
         ]
-        links = compare(items) + shared_mentions(items) + self._duplicates(item, items)
-        shared = shared_infrastructure(items)
+        duplicates = self._duplicates(item, items)
+        copies = {frozenset((d.first.target, d.second.target)) for d in duplicates}
+        # Two copies of one text share every mention, which says nothing new.
+        mentions = [
+            m for m in shared_mentions(items) if frozenset((m.first.target, m.second.target)) not in copies
+        ]
+        links = compare(items) + mentions + duplicates
+        shared = shared_infrastructure(items) + shared_accounts(items)
         agreed = {i.id for link in links if link.kind == "supports" for i in (link.first, link.second)}
         disputed = {i.id for link in links if link.kind == "contradicts" for i in (link.first, link.second)}
         async with self._db.write() as session:
@@ -133,12 +139,12 @@ class Evaluator:
             session.add_all(
                 Conclusion(
                     investigation_id=identifier,
-                    kind="hypothesis",
+                    kind=s.kind,
                     origin="rule",
                     statement=s.statement,
                     detail=s.detail,
                     evidence_numbers=list(s.evidence),
-                    confidence="low",
+                    confidence=s.confidence,
                 )
                 for s in shared
             )
@@ -153,10 +159,10 @@ class Evaluator:
         message = (
             f"{len(links) - against - connected} agreements and {against} contradictions between sources."
         )
-        return message + (f" {connected} connections between files." if connected else "")
+        return message + (f" {connected} connections between files or pages." if connected else "")
 
     def _duplicates(self, item: Investigation, items: list[Item]) -> list[FoundLink]:
-        """Documents that share most of their text."""
+        """Documents and pages that share most of their text."""
         first: dict[str, Item] = {}
         for entry in items:
             first.setdefault(entry.target, entry)
@@ -165,6 +171,8 @@ class Evaluator:
             for f in item.files
             if f.kind == "document" and f.id in first
         }
+        pages = {t.target for t in item.tasks if t.target_type == "page" and t.target in first}
+        texts |= {url: reading.shingles(self._files.page_text(url)) for url in pages}
         found = []
         names = sorted(texts)
         for index, a in enumerate(names):
@@ -197,17 +205,26 @@ class Evaluator:
 
     @staticmethod
     def candidates(item: Investigation) -> dict[str, Identifier]:
-        """Discovered domains and addresses that were not examined yet."""
+        """Discovered domains, addresses, pages and usernames that were not examined yet."""
         # The registration of a parent domain is looked up without examining that domain itself.
         examined = {t.target for t in item.tasks if t.step != "domain.registration"}
         examined |= {p["value"] for p in item.starting_points}
         roots = [p["value"] for p in item.starting_points if p["type"] == "domain"]
-        found = []
+        found: list[Identifier] = []
         for entity in item.entities:
-            if entity.type not in {"domain", "ip"}:
-                continue
             try:
-                target = parse(str(ip_address(entity.value)) if entity.type == "ip" else entity.value)
+                if entity.type == "ip":
+                    target = parse(str(ip_address(entity.value)))
+                elif entity.type == "domain":
+                    target = parse(entity.value)
+                elif entity.type == "url":
+                    target = parse(entity.value)
+                    if target.type != "page":
+                        continue
+                elif entity.type == "username":
+                    target = parse(f"@{entity.value}")
+                else:
+                    continue
             except (NotUsable, ValueError):
                 continue
             if target.value not in examined and target not in found:

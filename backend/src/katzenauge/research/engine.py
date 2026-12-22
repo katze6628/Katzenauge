@@ -96,6 +96,7 @@ class Engine:
         scope: str,
         skipped: list[str],
         limits: ResearchSettings,
+        purpose: str | None = None,
     ) -> str:
         identifier = uuid.uuid4().hex
         wanted = [i for i in INTERNAL.values() if i.uses_ai and i.id not in skipped]
@@ -118,6 +119,7 @@ class Engine:
                     )
                 ),
                 use_ai=model is not None,
+                purpose=purpose,
                 ai_model=model,
             )
             session.add(item)
@@ -129,7 +131,7 @@ class Engine:
         if model is not None:
             closing += [i.id for i in wanted if i.id != FOLLOW_UP or limits.max_depth > 1]
         await self._add_internal(identifier, closing)
-        await self._audit.record("investigation.created", id=identifier)
+        await self._audit.record("investigation.created", id=identifier, purpose=purpose)
         await self.resume(identifier)
         return identifier
 
@@ -241,6 +243,7 @@ class Engine:
                     await session.refresh(item, [name])
                 await session.delete(item)
         await self._files.release(owned)
+        await self._files.prune_pages()
         self._notify(identifier)
 
     # --- telling the interface ------------------------------------------------

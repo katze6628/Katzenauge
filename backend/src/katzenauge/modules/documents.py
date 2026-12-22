@@ -46,17 +46,21 @@ def _count(number: int, one: str, many: str) -> str:
 
 def mention_findings(row: StoredFile, text: str, source: str) -> list[Finding]:
     """Addresses and domains in a text, as a finding with relations."""
+    return mentions_of(own(row), row.name, text, source)
+
+
+def mentions_of(me: EntityRef, name: str, text: str, source: str, skip: str = "") -> list[Finding]:
     found = reading.mentions(text)
+    found["domain"] = [d for d in found["domain"] if d != skip]
     if not any(found.values()):
         return []
-    me = own(row)
     others = [EntityRef(type=kind, value=v[:255]) for kind, values in found.items() for v in values]
     parts = [_count(len(v), LABEL[k], PLURAL[k]) for k, v in found.items() if v]
     shown = [v for values in found.values() for v in values][:6]
     return [
         Finding(
             topic="mentions",
-            statement=f"{row.name} mentions {', '.join(parts)}: {', '.join(shown)}"
+            statement=f"{name} mentions {', '.join(parts)}: {', '.join(shown)}"
             + (" and more." if len(others) > len(shown) else "."),
             meaning="Domains and addresses in a file can be investigated further. A mention alone does "
             "not show a connection to the author.",

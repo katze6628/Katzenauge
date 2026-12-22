@@ -214,7 +214,7 @@ function Results({ item }: { item: Investigation }) {
       )}
       {connections.length > 0 && (
         <section aria-labelledby="connections">
-          <h2 id="connections" className="text-xl font-bold">Connections between files</h2>
+          <h2 id="connections" className="text-xl font-bold">Connections between files and pages</h2>
           <ul className="mt-2 space-y-2">
             {connections.map((link) => (
               <li key={link.title}>

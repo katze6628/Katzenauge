@@ -180,6 +180,8 @@ class FakeInternet:
         if self.failures.get(host):
             return self.failures[host].pop(0)
         reply = self.replies.get((host, request.url.path))
+        if isinstance(reply, httpx.Response):
+            return reply
         return httpx.Response(404) if reply is None else httpx.Response(200, json=reply)
 
     async def lookup(self, host: str, port: int) -> list[str]:

@@ -102,6 +102,7 @@ class Summary(FromRow):
 
 
 class Detail(Summary):
+    purpose: Literal["own", "authorized", "organization"] | None = None
     scope: str
     limits: ResearchSettings
     skipped_steps: list[str]

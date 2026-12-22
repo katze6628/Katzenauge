@@ -39,6 +39,8 @@ class Shared:
     statement: str
     detail: str
     evidence: tuple[int, ...]
+    kind: Literal["hypothesis", "interpretation"] = "hypothesis"
+    confidence: Literal["low", "medium"] = "low"
 
 
 def _objects(item: Item, relation: str) -> dict[str, frozenset[str]]:
@@ -200,3 +202,42 @@ def shared_mentions(items: list[Item]) -> list[FoundLink]:
                     FoundLink("connects", title, "The findings about it may explain the file.", one, other),
                 )
     return list(found.values())
+
+
+def shared_accounts(items: list[Item]) -> list[Shared]:
+    """Accounts that point to the same website, or that Keybase links by proof."""
+    links: dict[str, dict[str, int]] = defaultdict(dict)
+    found: dict[str, int] = {}
+    proofs: list[tuple[str, str, int]] = []
+    for item in items:
+        for subject, kind, value in item.relations:
+            if kind == "links_to" and subject.count(": ") == 1 and "://" not in subject:
+                links[value].setdefault(subject, item.number)
+            elif kind == "uses_name":
+                found[subject] = item.number
+            elif kind == "proves":
+                proofs.append((subject, value, item.number))
+    result = []
+    for site, accounts in links.items():
+        if len(accounts) >= 2:
+            names = sorted(accounts)
+            result.append(
+                Shared(
+                    f"The accounts {', '.join(names)} all link to {site} and may have the same owner.",
+                    "Linking to the same website is a hint, not proof. Popular sites are linked by many unrelated people.",
+                    tuple(sorted(set(accounts.values()))),
+                )
+            )
+    for subject, other, number in proofs:
+        if other in found and other != subject:
+            result.append(
+                Shared(
+                    f"{subject} and {other} are probably run by the same person or group.",
+                    "Keybase confirmed with a cryptographic proof that the owner of one account controls the other. "
+                    "It does not show who that owner is.",
+                    tuple(sorted({number, found[other]})),
+                    "interpretation",
+                    "medium",
+                )
+            )
+    return result

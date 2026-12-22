@@ -40,6 +40,11 @@ export const topicLabel: Record<string, string> = {
   text: "Text in the image",
   checks: "Signs of editing",
   visual: "What the image shows",
+  page: "Web page",
+  links: "Links",
+  search: "Search results",
+  accounts: "Public accounts",
+  variants: "Name variations",
 };
 
 export const natureLabel: Record<Evidence["nature"], [string, string]> = {

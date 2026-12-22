@@ -33,6 +33,11 @@ ollama list    # shows your models
 The installer creates `.venv` in this folder and installs exact package versions, checked by hash.
 It does not use sudo.
 
+## Web search (optional)
+
+Web searches need your own [SearXNG](https://docs.searxng.org) server with JSON answers turned on, or a
+Brave Search API key. Add either under Settings, Outside services. Everything else works without them.
+
 ## Check everything
 
 ```bash
@@ -56,6 +61,8 @@ It does not use sudo.
 | "No statement of the AI could be backed by the evidence" | Press "Write AI summary" again, or choose a larger model |
 | "The file could not be read: it needed too much memory or time" | The file is very large or damaged. Try a smaller copy |
 | Text in images is missing | Install Tesseract and the language packages your files use |
+| Web searches fail with "refuses JSON answers" | In your SearXNG `settings.yml`, add `json` under `search: formats:` and restart it |
+| A page "asks tools like Katzenauge not to read" it | The site's robots.txt forbids it. Katzenauge respects that |
 | Something else | Read `~/.local/share/katzenauge/logs/katzenauge.log` |
 
 ## Update and remove

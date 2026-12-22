@@ -114,10 +114,18 @@ async def _live_research(services: Services, settings: AISettings) -> bool:
 
 async def _live_sources(services: Services) -> bool:
     """Run every step once against the real services, with harmless well-known targets."""
-    print("\nAsking every public source about example.com, denic.de and 8.8.8.8...")
+    print(
+        "\nAsking every public source about example.com, denic.de, 8.8.8.8, a page of iana.org and the username octocat..."
+    )
     keys = (await services.settings.load()).sources
     context = Context(services.http, services.dns, keys)
-    targets = {"domain": ["example.com"], "ip": ["8.8.8.8"]}
+    targets = {
+        "domain": ["example.com"],
+        "ip": ["8.8.8.8"],
+        "page": ["https://www.iana.org/help/example-domains"],
+        "username": ["octocat"],
+        "search": ["example domain"],
+    }
     good = True
     for step in STEPS.values():
         if step.target_type not in targets:

@@ -32,6 +32,11 @@ RELATIONS = {
     "registered_in": "is registered in",
     "mentions": "mentions",
     "recorded_at": "has location data for",
+    "hosted_on": "is on",
+    "links_to": "links to",
+    "uses_name": "uses the name",
+    "proves": "proves control of",
+    "variant_of": "is a variation of",
 }
 
 
@@ -185,6 +190,9 @@ def build_report(item: Detail, now: datetime | None = None) -> Report:
         assessment=_assessment(item),
         nature=NATURE,
         verification=VERIFICATION,
-        starting=[names.get(p["value"], p["value"]) for p in item.starting_points],
+        starting=[
+            names.get(p["value"], "@" + p["value"] if p["type"] == "username" else p["value"])
+            for p in item.starting_points
+        ],
         connections=[x for x in item.links if x.kind == "connects"],
     )

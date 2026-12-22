@@ -203,7 +203,17 @@ def test_log_is_json_lines(client, config):
 
 def test_diagnostics_cover_every_part(client):
     checks = {c["id"]: c for c in client.get(f"{API}/diagnostics").json()}
-    assert set(checks) == {"ai", "gpu", "database", "disk", "exiftool", "tesseract", "python", "pdf"}
+    assert set(checks) == {
+        "ai",
+        "gpu",
+        "database",
+        "disk",
+        "exiftool",
+        "tesseract",
+        "python",
+        "pdf",
+        "search",
+    }
     assert checks["database"]["status"] == "ok"
 
 

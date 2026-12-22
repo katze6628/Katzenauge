@@ -50,8 +50,22 @@ class SourceSettings(Section):
 
     abuseipdb_key: str | None = Field(default=None, min_length=10, max_length=200)
     certspotter_key: str | None = Field(default=None, min_length=10, max_length=200)
+    brave_key: str | None = Field(default=None, min_length=10, max_length=200)
+    #: Your own SearXNG server. It may be on this computer or in your network.
+    searxng_url: str | None = Field(default=None, max_length=300)
 
-    @field_validator("*")
+    @field_validator("searxng_url")
+    @classmethod
+    def _search_address(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        parts = urlsplit(value)
+        if parts.scheme not in {"http", "https"} or not parts.hostname or parts.username or parts.query:
+            raise ValueError("Enter the address of your SearXNG server, such as http://127.0.0.1:8888")
+        _ = parts.port
+        return value.rstrip("/")
+
+    @field_validator("abuseipdb_key", "certspotter_key", "brave_key")
     @classmethod
     def _header_safe(cls, value: str | None) -> str | None:
         if value is not None and not (value.isascii() and value.isprintable() and " " not in value):
@@ -85,6 +99,9 @@ class AppSettings(BaseModel):
 class ConfiguredSources(BaseModel):
     abuseipdb_key: bool
     certspotter_key: bool
+    brave_key: bool
+    #: Not secret, so it is shown.
+    searxng_url: str | None
 
 
 class PublicSettings(BaseModel):
@@ -101,7 +118,9 @@ class PublicSettings(BaseModel):
     @classmethod
     def of(cls, settings: AppSettings) -> "PublicSettings":
         values = settings.model_dump()
-        values["sources"] = {name: bool(key) for name, key in values["sources"].items()}
+        values["sources"] = {
+            name: value if name == "searxng_url" else bool(value) for name, value in values["sources"].items()
+        }
         return cls.model_validate(values)
 
 

@@ -16,6 +16,9 @@
 - Service keys never follow a redirect to another service and are never shown again.
 - The AI has no tools. It can only pick from lists and write statements, and both are checked. Collected
   text is passed to it as quoted data (see ARCHITECTURE.md).
+- Pages are read as text and never run. robots.txt is respected.
+- Username lookups require a stated purpose, use official public interfaces only, and leave out
+  location, employer and email.
 - PDF reports cannot load anything from outside.
 - Uploaded files are identified by their content, stored under their hash, and read in a separate
   process with limits on memory, time and written data, and without your environment. That process
@@ -38,7 +41,7 @@ from there to the servers of the domain, so its operator could notice the lookup
 
 ## Arriving with the features that need it
 
-Checks of robots.txt arrive together with the first code that needs them.
+Remaining hardening arrives together with the first code that needs them.
 
 ## Limits that will stay
 

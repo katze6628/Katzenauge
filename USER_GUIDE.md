@@ -19,6 +19,25 @@
 You can pause, continue or cancel at any time, or close Katzenauge and continue later. If a step failed,
 **Repeat failed steps** tries only those again.
 
+## Websites and usernames
+
+Write one starting point per line:
+
+| You write | Katzenauge |
+|---|---|
+| `example.com` | Investigates the domain |
+| `https://example.com/news/article` | Reads that page |
+| `annual report acme` or `"acme"` | Searches the web and reads the first three results |
+| `@name` | Looks for public accounts with that name on eight sites |
+
+Searching needs your own SearXNG or a Brave key (Settings, Outside services). Pages that ask tools not
+to read them are left alone.
+
+For usernames you are asked why you look them up: your own accounts, authorized work, or accounts of an
+organization. **The same name on two sites can belong to two different people.** Katzenauge only
+suggests a shared owner when accounts link to the same website (a weak hint) or Keybase proves it
+(stronger), and it never says who the owner is. Location, employer and email are not collected.
+
 ## Documents and images
 
 Add files in the wizard, or on the **Documents** and **Images** pages. They are read on this computer.
